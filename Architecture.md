@@ -72,7 +72,7 @@ Double buffering enables **concurrent lock-free reads** (reader↔writer):
 ```
 ┌──────────────┐         UDP 7777          ┌────────────────────┐
 │   3D Client  │ ────── MSG_CONNECT ─────→ │   Server (main)    │
-│  (visual3d)  │ ←───── MSG_WELCOME ────── │                    │
+│   (visual)   │ ←───── MSG_WELCOME ────── │                    │
 │              │ ────── MSG_INPUT ───────→ │  SystemScheduler   │
 │  Local       │ ←───── MSG_STATE ──────── │  ├─ RingConsume    │
 │  Prediction  │                           │  ├─ ClientIO       │

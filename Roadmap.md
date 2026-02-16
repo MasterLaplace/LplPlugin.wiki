@@ -23,7 +23,6 @@
 - [x] Octree memory optimization (std::allocator + reserve)
 - [x] Empty chunk garbage collection (inline GC, `FlatAtomicsHashMap::remove()`)
 - [ ] ThreadPool for SystemScheduler (Fork-Join pattern, parallel stages)
-- [ ] Real Octree integration (broadphase collision pairs generation)
 - [ ] SIMD Physics (AVX/SSE vectorization for `PhysicsTick`)
 - [ ] Dirty List (migration optimization: check only moving entities)
 - [x] Active/dormant entity system (sleeping) to save computation
