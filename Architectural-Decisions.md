@@ -1,0 +1,269 @@
+# Architectural Decisions
+
+This page documents the key architectural decisions (ADRs) made during the development of LplPlugin, along with their rationale.
+
+---
+
+## 6.1 FlatAtomicsHashMap vs Alternatives (boost, folly, std)
+
+**Choice**: Custom lock-free hash map with contiguous pool.
+
+**Reasons**:
+- Chunks are heavy objects (~1KB+) → we want them in a contiguous pool, not scattered on the heap
+- 64-bit atomic entries (42-bit key + 22-bit index) enable CAS on a single `atomic<uint64_t>`
+- `get()` is wait-free without mutex, crucial for reads during physics tick
+- No external dependency (boost forbidden, zero-dep philosophy)
+- `forEach` copies `_activeSlots` under lock → safe iteration without blocking mutations
+
+---
+
+## 6.2 SpinLock vs std::mutex
+
+**Choice**: `std::atomic_flag` + `_mm_pause()` instead of `std::mutex`.
+
+**Reasons**:
+- Critical sections are ultra-short (~10 instructions): swap-and-pop, push_back
+- `std::mutex` makes a futex system call under contention → unpredictable latency (10-100µs)
+- SpinLock: constant ~100ns latency under short contention
+- One SpinLock per chunk → distributed contention (no global hot lock)
+
+---
+
+## 6.3 SoA vs AoS for Component Storage
+
+**Choice**: Structure of Arrays (SoA), not Array of Structures (AoS).
+
+**Reasons**:
+- Physics iterates over `positions` then `velocities` separately → cache-friendly linear access
+- CUDA: perfect memory coalescence (adjacent threads access adjacent addresses)
+- Double buffering applies naturally (one `[2]` array per component)
+- AoS wastes cache bandwidth when reading only 1 out of N components
+
+---
+
+## 6.4 Morton + Bias vs Signed Coordinates
+
+**Choice**: Morton keys on biased coordinates (adding an offset of 2²⁰).
+
+**Reasons**:
+- Chunk coordinates are signed (world centered on origin)
+- Morton only works on positive integers
+- The 2²⁰ bias covers [-1M, +1M] while preserving spatial locality
+- Alternative (signed coords + hash): loses locality → Morton prefix unusable
+
+---
+
+## 6.5 Double Buffering vs Locking
+
+**Choice**: Two separate buffers for positions, velocities, forces instead of a single mutex-protected buffer.
+
+**Reasons**:
+- Network reads the read buffer while physics writes to the write buffer → **zero contention**
+- No lock during state broadcast (composed of thousands of entities)
+- Swap is a simple atomic index toggle + async memcpy
+- Memory cost doubled only for hot data (cold data not doubled)
+
+---
+
+## 6.6 Backward Iteration for Swap-and-Pop
+
+**Choice**: Inter-chunk migration via **backward** iteration (i = count-1..0).
+
+**Reasons**:
+- Swap-and-pop moves the **last** element to the deleted position
+- Forward iteration: swapping element 5 with the last (e.g. 99) skips the element that just arrived at position 5
+- Backward iteration: the swapped element is at an **already processed** index → no skip
+- Bug fixed in conversation: original code had forward iteration → double-tick bug
+
+---
+
+## 6.7 EntityRef (Mutable Proxy) vs Copies
+
+**Choice**: `getEntity()` returns an `EntityRef` containing **references** directly to the SoA, not copies.
+
+**Reasons**:
+- Zero copy: modifying the EntityRef directly modifies the arrays
+- Natural API: `entity.position = newPos;` instead of `chunk.setPosition(idx, newPos);`
+- Combined access: one call instead of N calls to `getPosition()`, `getVelocity()`, etc.
+
+---
+
+## 6.8 PinnedAllocator (Zero-Copy GPU) vs cudaMemcpy
+
+**Choice**: Mapped pinned memory instead of explicit CPU→GPU→CPU copies.
+
+**Reasons**:
+- `cudaMemcpy`: 2 copies per frame (CPU→GPU before kernel, GPU→CPU after) → latency + bandwidth
+- Pinned mapped: GPU accesses CPU RAM directly via PCIe → **single implicit copy**
+- For small entity counts per chunk (<10k), PCIe overhead is negligible
+- The `malloc` fallback for compilation without CUDA is transparent via `#ifdef __CUDACC__`
+
+---
+
+## 6.9 Per-Chunk ECS (Not Global)
+
+**Choice**: Each chunk owns its own SoA arrays, not a centralized global ECS (like EnTT).
+
+**Reasons**:
+- Inter-chunk migration = simple local swap-and-pop + insertion in the new chunk
+- No global fragmentation: each chunk is compact
+- Physics tick is embarrassingly parallel (one chunk = one independent work unit)
+- Future horizontal scaling (Server Meshing): one chunk = one transferable unit to another server
+
+---
+
+## 6.10 Kernel Capture (NF_DROP) vs Classic UDP Socket
+
+**Choice**: Netfilter kernel module that drops packets + mmap ring buffer instead of `recvfrom()`.
+
+**Reasons**:
+- `recvfrom()`: 2 copies (kernel → socket buffer → userspace) + syscall overhead (~1µs/call)
+- Kernel module: 1 copy (SKB → ring buffer) + mmap zero-copy to userspace
+- No socket overhead (file descriptors, select/epoll, buffer management)
+- Measured latency: **62.55µs** from network packet to ring buffer
+- Measured throughput: **495 packets/s** without loss (0% loss over 200k packets)
+
+---
+
+## 6.11 Adaptive Sparse Set for `Partition::_idToLocal`
+
+**Choice**: Replace `std::unordered_map<uint32_t, uint32_t>` with a sparse set with **lazy allocation** and adaptive sizing.
+
+**Reasons**:
+- `unordered_map`: repeated dynamic allocations, cache misses, unpredictable hash collisions
+- Naive sparse set (1M): allocates 4MB per chunk → with 100+ chunks = system hang
+- Adaptive sparse set: allocates only on first insertion, sized at min(entityId × 1.5, 1MB)
+- Reduces typical per-chunk memory: 64KB-256KB vs 4MB
+- O(1) guaranteed (no collisions) vs O(1) amortized + hash overhead for unordered_map
+
+**Implementation**:
+```cpp
+// Partition::addEntity() — lazy allocation
+if (entity.id >= _sparseCapacity) {
+    uint32_t newCapacity = entity.id + (entity.id >> 1); // 1.5x growth
+    newCapacity = std::min(newCapacity, 262144u);         // Cap at 1MB
+    newCapacity = 1u << (32u - __builtin_clz(newCapacity - 1)); // Align power of 2
+    _sparseToLocal.resize(newCapacity, INVALID_INDEX);
+    _sparseCapacity = newCapacity;
+}
+```
+
+**Benchmark** (sparse set vs unordered_map):
+- `Partition::findEntityIndex`: ~71 ns (vs 65 ns before) → acceptable trade-off to avoid crashes
+- Global throughput: 38-55 M ops/sec (identical)
+- Memory: 64-256KB/chunk (vs 4MB theoretical with 1M × 4 bytes)
+
+---
+
+## 6.12 Empty Chunk Garbage Collection
+
+**Choice**: Inline GC every frame in `WorldPartition::step()`, deleting chunks with 0 entities via `FlatAtomicsHashMap::remove()`.
+
+**Problem solved**:
+- Migrating entities leave a chunk via `checkAndMigrate()` and are re-inserted into a new chunk via `getOrCreateChunk()`
+- The old (potentially empty) chunk was **never deleted** from the hash map
+- `forEach()` iterated all chunks including empty ones → `physicsTick()` acquired a SpinLock + rebuilt octree for 0 entities
+- Result: monotonic chunk growth (17 → 36+ in 30s) and linear physics step degradation (2ms → 9ms+)
+
+**Solution**:
+```cpp
+// WorldPartition::step() — after re-inserting migrants
+std::vector<uint64_t> emptyKeys;
+_partitions.forEach([&](Partition &p) {
+    if (p.getEntityCount() == 0 && p.getMortonKey() != 0)
+        emptyKeys.push_back(p.getMortonKey());
+});
+for (uint64_t key : emptyKeys)
+    _partitions.remove(key);  // tombstone + slot recycling
+```
+
+**Complementary optimizations**:
+- **Early return** in `physicsTick()` and `checkAndMigrate()`: `if (_ids.empty()) return;` after SpinLock
+- **Morton key tracking**: `_mortonKey` member of Partition, transferred via move semantics
+
+**Results**:
+
+| Metric | Before GC | After GC |
+|--------|-----------|----------|
+| Chunks (30s, 50 NPCs) | 17 → 36+ (monotonic) | 17 → 24-28 (oscillating) |
+| Physics step | 2ms → 9ms+ (unbounded) | 2ms → 3.8ms (capped) |
+| Chunks deleted | Never | Yes (descends: 28 → 24) |
+
+> **Note**: This GC removes **empty** chunks (0 entities) immediately. Future TTL will keep **inactive** chunks (with persistent data but no players) in RAM for 5-30s before serialization to disk.
+
+---
+
+## 6.13 Physics Step Optimizations
+
+**Problem**: With 50 NPCs, physics step grew indefinitely (2.7ms → 5.8ms in 60s). Root cause: radix sort in `FlatDynamicOctree::rebuild()` allocates 4 × `uint32_t counts[65536] = {0}` on the stack = **1MB of zero-init per chunk per frame**. With infinite NPC dispersion, chunk count grew to 42+, i.e. ~42MB memset/frame.
+
+**5 optimizations implemented**:
+
+| # | Optimization | Impact |
+|---|-------------|--------|
+| 1 | **Octree bypass** for chunks ≤ 32 entities → brute-force N² | Eliminates radix sort (1MB/chunk) for small chunks |
+| 2 | **Chunk size 255 → 1000** | Reduces chunk count from 42 → 4 |
+| 3 | **Linear friction** (damping 0.995/frame) | Prevents infinite NPC dispersion |
+| 4 | **Sleeping entities** (\|v\|² < 0.01 for 30 frames) | Skip physics + migration for stationary entities |
+| 5 | **ThreadPool CPU** (batch dispatch to N workers) | Parallelizes physicsTick across active chunks |
+
+**Before / After (20 seconds, 50 NPCs)**:
+
+| Metric | Before | After | Improvement |
+|--------|--------|-------|-------------|
+| Physics Step | 2.7 → 5.8 ms (growing) | **0.052 – 0.064 ms (stable)** | **~50-100×** |
+| Active chunks | 17 → 42+ (growing) | **4 (stable)** | No more dispersion |
+| Transit/frame | 3-8 (constant) | **0 (stable)** | Sleeping + friction |
+| Stability | Linear degradation | **Constant plateau** | ✅ |
+
+**Tuning constants**:
+```
+VELOCITY_DAMPING            = 0.995f     // ~26% loss/sec at 60Hz
+SLEEP_VELOCITY_SQ_THRESHOLD = 0.01f      // threshold 0.1 m/s
+SLEEP_FRAMES_THRESHOLD      = 30         // ~0.5s at 60Hz
+BRUTE_FORCE_THRESHOLD       = 32         // = octree leafCapacity
+```
+
+---
+
+## 6.14 AABB Collision — Iterative Solver
+
+**Algorithm** (inspired by Jolt Physics):
+
+1. **AABB Detection**: overlap on 3 axes (simplified Separating Axis Theorem)
+2. **Minimum penetration axis**: chooses the axis with smallest interpenetration → collision normal
+3. **Positional separation**: 100% correction proportional to inverse mass (no Baumgarte/slop)
+4. **Newton impulse**: `j = -(1+e) × v_rel·n / (1/mA + 1/mB)`, restitution coefficient `e=0.5`
+5. **Auto wake**: any collision wakes involved entities (`_sleeping[i] = false`)
+6. **Iterative solver**: 4 complete passes (`SOLVER_ITERATIONS = 4`) for multi-body convergence
+7. **Adaptive broadphase**: brute-force N² for ≤32 entities, octree `rebuild()` + `query()` beyond
+
+**Key points**:
+- Sleeping entities participate in detection (only "two sleeping" case is skipped)
+- Deterministic: no insertion-order dependency, pair (i,j) processed only for i<j
+- Separate ground collision (Pass 1) with bounce `y *= -RESTITUTION`
+- Performance: ~0.055ms for 50 entities (4 chunks, 4 solver iterations)
+
+**Constants**:
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `RESTITUTION` | 0.5 | Coefficient of restitution |
+| `SOLVER_ITERATIONS` | 4 | Constraint solver passes |
+| `BRUTE_FORCE_THRESHOLD` | 32 | Brute-force vs octree threshold |
+
+---
+
+## 6.15 Sequential vs ThreadPool Parallelization
+
+**Choice**: Global `ThreadPool` instead of `std::for_each(par, ...)` or manual thread management.
+
+**Reasons**:
+- **Thread reuse**: Avoids the cost of creating/destroying threads every frame (very expensive at 60Hz)
+- **Granularity control**: Allows dispatching per chunk or per system
+- **Automatic load balancing**: Workers consume from a shared queue; if one chunk is empty (fast) and another is full (slow), workers naturally distribute the load
+- **Unified abstraction**: Used by both `SystemScheduler` and `WorldPartition`
+
+---
+
+← [[Modules]] | **Next**: [[Performance Results|Performance-Results]] →
