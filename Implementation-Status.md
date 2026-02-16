@@ -4,9 +4,9 @@
 
 | Module | Feature | Status | Notes |
 |--------|---------|--------|-------|
-| **Kernel Module** | Netfilter Hook + Ring Buffer mmap | ✅ 100% | Validated, 0% loss |
-| **Protocol** | DynamicPacket + ComponentID | ✅ 100% | C-compatible |
-| **Network Dispatch** | mmap + parse + routing | ✅ 100% | Auto-create entities |
+| **Kernel Module** | Netfilter Hook + RX/TX Ring Buffers + mmap | ✅ 100% | Bidirectional, 0% loss |
+| **Protocol** | RxPacket/TxPacket + LplSharedMemory + ComponentID | ✅ 100% | C-compatible, ioctl kick TX |
+| **Network** | Unified class (driver + socket fallback) | ✅ 100% | Header-only, dual-mode |
 | **FlatAtomicsHashMap** | Lock-free, wait-free get | ✅ 100% | forEach safe |
 | **Morton** | 2D/3D encoding + bias | ✅ 100% | — |
 | **SpinLock** | RAII, `_mm_pause` | ✅ 100% | — |
@@ -19,7 +19,7 @@
 | **SystemScheduler** | Component DAG, stages | ✅ 100% | ThreadPool + Latch integrated |
 | **ThreadPool** | Workers, Task Queue, Futures | ✅ 100% | std::vector\<std::thread\> |
 | **Math** | Vec3, Quat, BoundaryBox, CUDA | ✅ 100% | `__host__ __device__` |
-| **Authoritative Server** | UDP recv + scheduler + broadcast | ✅ 100% | main.cpp complete |
+| **Authoritative Server** | Network class + scheduler + broadcast | ✅ 100% | main.cpp via Network.hpp |
 | **3D Client** | OpenGL + client prediction | ✅ 90% | Basic reconciliation |
 | **Collision** | AABB impulse + iterative solver | ✅ 90% | 4 iterations, auto wake, brute-force/octree |
 | **Collision Broadphase** | Broadphase + narrowphase | ✅ 100% | Brute-force ≤32 entities, octree beyond |

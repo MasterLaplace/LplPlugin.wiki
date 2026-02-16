@@ -1,15 +1,17 @@
 # Architecture
 
-## Zero-Copy Pipeline (NIC → GPU)
+## Zero-Copy Pipeline (NIC ↔ GPU)
 
 ```
+┌───────────── RX PATH (inbound) ─────────────┐
+│                                             │
 UDP Packet (port 7777)
     ↓
 Netfilter Hook (lpl_kmod.c — NF_INET_PRE_ROUTING)
     ↓
-Lockless Ring Buffer (mmap'd, atomic head/tail, GFP_ATOMIC)
+RxRingBuffer (mmap'd LplSharedMemory, atomic head/tail)
     ↓
-network_consume_packets() → dispatch to WorldPartition chunks
+Network::network_consume_packets() → dispatch to WorldPartition
     ↓
 SystemScheduler ECS (auto DAG: RingConsume → ClientIO → Physics)
     ↓
@@ -20,8 +22,14 @@ WorldPartition::step()
 Inter-chunk migration (backward iteration + swap-and-pop, both buffers)
     ↓
 swapBuffers() (copy hot write→read, atomic toggle writeIdx)
+│                                              │
+└───────────── TX PATH (outbound) ─────────────┘
+│                                              │
+Network::broadcast_state() → write TxPackets to TxRingBuffer
     ↓
-broadcast_state() → UDP to all connected clients (read buffer)
+ioctl(LPL_IOC_KICK_TX) → wake kernel TX thread
+    ↓
+lpl_tx_worker (kernel thread) → kernel_sendmsg() → UDP to clients
 ```
 
 ---
@@ -72,10 +80,13 @@ Double buffering enables **concurrent lock-free reads** (reader↔writer):
 ```
 ┌──────────────┐         UDP 7777          ┌────────────────────┐
 │   3D Client  │ ────── MSG_CONNECT ─────→ │   Server (main)    │
-│   (visual)   │ ←───── MSG_WELCOME ────── │                    │
-│              │ ────── MSG_INPUT ───────→ │  SystemScheduler   │
-│  Local       │ ←───── MSG_STATE ──────── │  ├─ RingConsume    │
-│  Prediction  │                           │  ├─ ClientIO       │
+│   (visual)   │ ────── MSG_INPUT ───────→ │                    │
+│              │ ←───── MSG_WELCOME ────── │  Network class     │
+│  Local       │ ←───── MSG_STATE ──────── │  ├─ RX: consume    │
+│  Prediction  │                           │  ├─ TX: broadcast  │
+│              │                           │  SystemScheduler   │
+│  Network     │      /dev/lpl_driver      │  ├─ RingConsume    │
+│  class       │ ──── (mmap shared mem) ── │  ├─ ClientIO       │
 │              │                           │  └─ Physics        │
 └──────────────┘                           └────────────────────┘
 ```

@@ -2,12 +2,13 @@
 
 ## `engine` — Authoritative Server
 
-**Source**: `main.cpp` (~420 lines)  
+**Source**: `main.cpp`  
 **Build**: `make engine` (or `make`)
 
 Full simulation server featuring:
-- UDP receive thread (port 7777) for client inputs
-- Kernel ring buffer consumption (if module loaded)
+- `Network` class for all networking (kernel driver or socket fallback)
+- RX: kernel ring buffer consumption for client packets
+- TX: state broadcast via TX ring buffer → kernel thread → UDP
 - SystemScheduler with 3 ordered systems (RingConsume → ClientIO → Physics)
 - GPU physics (CUDA) or CPU physics (automatic fallback)
 - Double buffering + buffer swap each frame
@@ -45,12 +46,13 @@ make benchmark && ./benchmark [numEntities] [numFrames]
 
 ## `visual` / `client` — 3D OpenGL Client
 
-**Source**: `visual.cpp` (~677 lines)  
+**Source**: `visual.cpp`  
 **Build**: `make visual` (or `make client`)  
 **Dependencies**: GLFW, GLEW, GLM, OpenGL
 
 3D graphical client that:
-- Connects to the server via UDP (MSG_CONNECT → receives entityId via MSG_WELCOME)
+- Uses `Network` class (kernel driver or socket fallback) for all communication
+- Connects to the server via MSG_CONNECT → receives entityId via MSG_WELCOME
 - Sends keyboard inputs (ZQSD) as MSG_INPUT
 - Runs **local client prediction** (simplified physics)
 - Receives MSG_STATE from the server and **corrects** position (reconciliation)

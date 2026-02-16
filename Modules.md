@@ -6,19 +6,27 @@ All 15 implemented modules are described below. See also [[Architectural Decisio
 
 ## 5.1 Linux Kernel Module — `lpl_kmod.c`
 
-**Role**: Intercept UDP packets on port 7777 at the kernel level and place them in a ring buffer shared with userspace via mmap.
+**Role**: Bidirectional zero-copy network gateway — intercepts inbound UDP packets (RX) and transmits outbound packets (TX) via shared memory ring buffers.
 
-**How it works**:
-- **Netfilter** hook `NF_INET_PRE_ROUTING`: intercepts packets before routing
-- Extracts the UDP payload via `skb_copy_bits()` → writes to the ring buffer
+**RX Path (Netfilter → Userspace)**:
+- **Netfilter** hook `NF_INET_PRE_ROUTING`: intercepts packets on port 7777 before routing
+- Extracts UDP payload via `skb_copy_bits()` → writes an `RxPacket` (includes `src_ip`, `src_port`)
 - The packet is `NF_DROP` (kernel does not forward it to the standard network stack)
-- **Char device** `/dev/lpl_driver`: exposes the ring buffer via `mmap()`
-- Allocation uses `GFP_ATOMIC` (mandatory in network interrupt context)
+- Allocation in hook context uses `GFP_ATOMIC`
 
-**Ring Buffer**:
-- Size: `RING_SIZE = 4096` slots (power of 2 for fast bitmask)
-- Atomic head/tail: lockless, no mutex
-- Each slot: `DynamicPacket` (1B msgType + 2B size + 256B max data)
+**TX Path (Userspace → Network)**:
+- Kernel thread `lpl_tx_worker` polls the TX ring buffer
+- Sleeps on a wait queue (`tx_wq`) until woken by `ioctl(LPL_IOC_KICK_TX)`
+- Sends each `TxPacket` via `kernel_sendmsg()` on a kernel UDP socket
+- Zero syscall overhead from userspace — only the ioctl wake is needed
+
+**Shared Memory** (`LplSharedMemory`):
+- Mapped via `mmap()` on char device `/dev/lpl_driver`
+- Allocated with `vmalloc_user()` (contiguous virtual pages, user-mappable)
+- Contains:
+  - `RxRingBuffer rx`: 4096 `RxPacket` slots (inbound)
+  - `TxRingBuffer tx`: 4096 `TxPacket` slots (outbound)
+  - Each ring uses `RingHeader` with atomic `head`/`tail` + cache-line padding
 
 ---
 
@@ -26,33 +34,60 @@ All 15 implemented modules are described below. See also [[Architectural Decisio
 
 **Role**: Define shared structures between the kernel module (pure C) and the userspace engine (C++).
 
-**Compatibility**: This header must remain pure-C compatible for the Linux kernel.
+**Compatibility**: This header must remain pure-C compatible for the Linux kernel. Userspace gets `smp_load_acquire`/`smp_store_release` macros via `__atomic` builtins.
 
 **Key structures**:
-- `DynamicPacket`: `[msgType(1B)][size(2B)][data(256B max)]`
-- `NetworkRingBuffer`: `packets[4096]` + `head` + `tail` (atomics)
-- `ComponentID`: `COMP_TRANSFORM(1)`, `COMP_HEALTH(2)`, `COMP_VELOCITY(3)`, `COMP_MASS(4)`, `COMP_SIZE(5)`
 
-**Dynamic packet format (Ring Buffer)**:
-```
-[EntityID(4B)][CompID(1B)][Data...]...[CompID(1B)][Data...]
-```
+| Structure | Description |
+|-----------|-------------|
+| `RingHeader` | `head` + `tail` (uint32_t) + 6×padding for cache-line alignment |
+| `RxPacket` | `src_ip(4B)` + `src_port(2B)` + `length(2B)` + `data[256]` — inbound |
+| `TxPacket` | `dst_ip(4B)` + `dst_port(2B)` + `length(2B)` + `data[256]` — outbound |
+| `RxRingBuffer` | `RingHeader idx` + `RxPacket packets[4096]` |
+| `TxRingBuffer` | `RingHeader idx` + `TxPacket packets[4096]` |
+| `LplSharedMemory` | `RxRingBuffer rx` + `TxRingBuffer tx` — single mmap region |
+| `ComponentID` | `COMP_TRANSFORM(1)`, `COMP_HEALTH(2)`, `COMP_VELOCITY(3)`, `COMP_MASS(4)`, `COMP_SIZE(5)` |
+
+**ioctl**: `LPL_IOC_KICK_TX` — wakes the kernel TX thread to drain the TX ring.
 
 **Client↔Server messages (UDP direct)**:
 - `MSG_CONNECT (0x10)`, `MSG_WELCOME (0x11)`, `MSG_INPUT (0x12)`, `MSG_STATE (0x13)`
 
 ---
 
-## 5.3 Network Dispatch — `NetworkDispatch.cpp/.hpp`
+## 5.3 Network — `Network.hpp`
 
-**Role**: Open `/dev/lpl_driver`, map the ring buffer, and route packets to WorldPartition.
+**Role**: Unified networking class (header-only). Manages driver/socket initialization, packet consumption, client tracking, and state broadcasting.
 
-**How it works**:
-1. `network_init()`: `open("/dev/lpl_driver")` → `mmap()` → returns `NetworkRingBuffer*`
-2. `network_consume_packets()`: reads from `tail` to `head`, dispatches each packet
-3. `dispatch_packet_world()`:
-   - If the entity exists (via `findEntity()`) → updates components in the write buffer
-   - If the entity is unknown → automatic creation via `addEntity()` (writes to both buffers)
+**Dual-mode**:
+- **Kernel driver** (default): `open("/dev/lpl_driver")` → `mmap(LplSharedMemory)` → zero-copy RX/TX via ring buffers
+- **Socket fallback** (`-DLPL_USE_SOCKET`): standard `recvfrom()`/`sendto()` for development/testing without the kernel module
+
+**Server-side API**:
+
+| Method | Description |
+|--------|-------------|
+| `network_init()` | Opens driver (or creates UDP socket), maps shared memory |
+| `network_consume_packets(world)` | Drains RX ring, dispatches `MSG_CONNECT`/`MSG_INPUT`/`MSG_STATE` |
+| `broadcast_state(world)` | Serializes all entities → sends `MSG_STATE` to each `ClientEndpoint` via TX ring |
+| `handle_connect(world, ip, port)` | Creates player entity, stores `ClientEndpoint`, sends `MSG_WELCOME` |
+| `handle_input(world, entityId, dir)` | Applies velocity to entity (server-authoritative) |
+| `size()` | Returns the number of connected clients |
+
+**Client-side API**:
+
+| Method | Description |
+|--------|-------------|
+| `send_connect(ip, port)` | Sends `MSG_CONNECT` to server |
+| `send_input(entityId, dir)` | Sends `MSG_INPUT` with direction vector |
+| `set_server_info(ip, port)` | Stores server address for outbound packets |
+| `dispatch_state_update(world, ...)` | Applies received `MSG_STATE` to local world (create or update entities) |
+| `get_local_entity_id()` / `is_connected()` | Connection state accessors |
+
+**Key design**:
+- `ClientEndpoint` struct: `{ip, port, entityId}` — server tracks all connected clients
+- Packet dispatch uses `RxPacket.src_ip`/`src_port` for client identification
+- TX path: writes `TxPacket` to TX ring → `ioctl(LPL_IOC_KICK_TX)` → kernel thread sends UDP
 
 ---
 

@@ -266,4 +266,30 @@ BRUTE_FORCE_THRESHOLD       = 32         // = octree leafCapacity
 
 ---
 
+## 6.16 Unified Network Class vs NetworkDispatch + Raw Sockets
+
+**Choice**: Single header-only `Network.hpp` class replacing the old `NetworkDispatch.cpp/.hpp` + scattered raw socket code in `main.cpp` and `visual.cpp`.
+
+**Reasons**:
+- **Code duplication eliminated**: server and client shared the same protocol logic (packet parsing, MSG_* dispatch) but had separate implementations
+- **Dual-mode transparency**: `#ifdef LPL_USE_SOCKET` switches between kernel driver and socket fallback at compile time — no runtime branching
+- **Header-only**: no separate `.cpp` — simplifies the build system (removed `NetworkDispatch.o` from Makefile)
+- **Client management centralized**: `ClientEndpoint` tracking, `broadcast_state()`, and `handle_connect()` all live in one place
+- **Socket fallback for development**: allows testing without loading the kernel module (useful for CI, WSL, containers)
+
+---
+
+## 6.17 Bidirectional Kernel Module (TX via Kernel Thread)
+
+**Choice**: Add a TX path to the kernel module instead of using `sendto()` from userspace.
+
+**Reasons**:
+- `sendto()` from userspace: syscall overhead (~1µs/call) + socket buffer management for each packet
+- Kernel TX thread (`lpl_tx_worker`): sleeps on a wait queue, woken by a single `ioctl(LPL_IOC_KICK_TX)` call
+- Batch processing: one ioctl wakes the thread which then drains the entire TX ring — N packets for the cost of 1 syscall
+- `kernel_sendmsg()` bypasses the userspace socket layer entirely
+- Symmetry: both RX and TX now go through shared memory ring buffers — truly bidirectional zero-copy pipeline
+
+---
+
 ← [[Modules]] | **Next**: [[Performance Results|Performance-Results]] →

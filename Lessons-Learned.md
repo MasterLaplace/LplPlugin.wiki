@@ -36,4 +36,14 @@
 
 ---
 
+## Networking
+
+- **Unify server and client networking**: a single `Network` class eliminates code duplication and protocol drift
+- **Header-only = simpler builds**: removing the separate `.cpp/.o` eliminates link order issues and Makefile complexity
+- **Socket fallback is essential**: developing/testing without the kernel module (WSL, CI) greatly speeds up iteration
+- **Batch TX via kernel thread**: one `ioctl` wake for N outbound packets is far cheaper than N `sendto()` syscalls
+- **Identify clients by src_ip/src_port in RxPacket**: the kernel module can extract sender info from the IP header, eliminating the need for client self-identification in the protocol
+
+---
+
 ← [[Scientific Contributions|Scientific-Contributions]] | **Next**: [[References]] →

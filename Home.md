@@ -26,9 +26,9 @@ UDP Packet (port 7777)
     ↓
 Netfilter Hook (kernel module — NF_INET_PRE_ROUTING)
     ↓
-Lockless Ring Buffer (mmap'd, atomic head/tail)
+RxRingBuffer (mmap'd LplSharedMemory, atomic head/tail)
     ↓
-network_consume_packets() → dispatch to WorldPartition chunks
+Network::network_consume_packets() → dispatch to WorldPartition chunks
     ↓
 SystemScheduler ECS (auto DAG: RingConsume → ClientIO → Physics)
     ↓
@@ -40,7 +40,7 @@ Inter-chunk migration (backward iteration + swap-and-pop)
     ↓
 swapBuffers() → atomic write↔read toggle
     ↓
-broadcast_state() → UDP to all connected clients
+Network::broadcast_state() → TxRingBuffer → ioctl kick → kernel TX thread → UDP
 ```
 
 ---
