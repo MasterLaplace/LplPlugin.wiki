@@ -46,7 +46,7 @@ All 15 implemented modules are described below. See also [[Architectural Decisio
 | `RxRingBuffer` | `RingHeader idx` + `RxPacket packets[4096]` |
 | `TxRingBuffer` | `RingHeader idx` + `TxPacket packets[4096]` |
 | `LplSharedMemory` | `RxRingBuffer rx` + `TxRingBuffer tx` — single mmap region |
-| `ComponentID` | `COMP_TRANSFORM(1)`, `COMP_HEALTH(2)`, `COMP_VELOCITY(3)`, `COMP_MASS(4)`, `COMP_SIZE(5)` |
+| `ComponentID` | `TRANSFORM(1)`, `HEALTH(2)`, `VELOCITY(3)`, `MASS(4)`, `SIZE(5)`, `NEURAL(6)` |
 
 **ioctl**: `LPL_IOC_KICK_TX` — wakes the kernel TX thread to drain the TX ring.
 
@@ -204,7 +204,7 @@ This enables obtaining a device pointer via `cudaHostGetDevicePointer()` without
 ### SoA Double-Buffered Structure
 
 - **Hot data** `[2]` (PinnedAllocator): positions, velocities, forces → GPU read/write
-- **Cold data** (PinnedAllocator): ids, rotations, masses, sizes, health → CPU only
+- **Cold data** (PinnedAllocator): ids, rotations, masses, sizes, health, neuralControls → CPU only
 - **Metadata**: `_idToLocal` (unordered_map), `_bound`, `_locker`, `_octree`
 
 **Memory alignment**: SoA vectors are allocated via PinnedAllocator (page-aligned via `cudaHostAlloc`). Without CUDA, `posix_memalign` (32/64 bytes) can be used for cache alignment.
@@ -221,6 +221,8 @@ This enables obtaining a device pointer via `cudaHostGetDevicePointer()` without
 | `checkAndMigrate(out, wIdx)` | Migration only (used after GPU physics) |
 | `syncBuffers(writeIdx)` | Copy hot data write→read (memcpy) |
 | `setPosition/Velocity/...()` | Per-component setters for network dispatch |
+| `setNeuralControl(id, alpha, beta, conc)` | Update BCI data for an entity |
+| `getNeuralData(id)` | Retrieve BCI data from an entity |
 | `reserve(capacity)` | Pre-allocate BOTH buffers + cold data |
 | `updateSpatialIndex(bufIdx)` | Rebuild octree on positions |
 | `queryRegion(area, callback)` | Spatial query via octree |
@@ -330,7 +332,7 @@ positions[idx] += velocities[idx] * dt;
   - Two Reads → **parallelizable** (same stage)
 - Execution proceeds by ordered stages
 
-**Declarable components**: `Position`, `Velocity`, `Forces`, `Mass`, `Rotation`, `Size`, `Health`
+**Declarable components**: `Position`, `Velocity`, `Forces`, `Mass`, `Rotation`, `Size`, `Health`, `NeuralControl`
 
 **Systems registered in main.cpp**:
 
@@ -360,6 +362,24 @@ positions[idx] += velocities[idx] * dt;
 **Usage**:
 - **SystemScheduler**: parallelizes execution of systems within the same stage
 - **WorldPartition**: parallelizes `stepCPU` (physics) across chunks (1 chunk = 1 task) via `forEachParallel`
+
+---
+
+## 5.16 OpenBCI Driver — `OpenBCIDriver.hpp`
+
+**Role**: Real-time EEG/EMG signal capture and processing driver for FullDive simulation.
+
+**Features**:
+- **Serial Capture**: Reads 33-byte OpenBCI packets (Cyton/Daisy) via `/dev/ttyUSB0`.
+- **24-bit Parsing**: Decodes ADS1299 signals with proper sign extension.
+- **FFT Processing**:
+  - Fast Fourier Transform (FFT_SIZE=128) with bit-reversal algorithm.
+  - Normalization of magnitudes to microVolts.
+  - Extraction of Alpha (8-13Hz) and Beta (13-30Hz) bands.
+- **Cognitive Metrics**:
+  - **Concentration** ratio (`Beta / (Alpha + Beta)`) with exponential smoothing.
+  - Eye blink detection via thresholding.
+- **ECS Integration**: Direct bridge between `NeuralState` and the `NeuralControl` component in the `Partition`.
 
 ---
 

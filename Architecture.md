@@ -52,7 +52,8 @@ Each chunk (255×∞×255 units) is a self-contained `Partition`:
 │  ├─ rotations       : Quat[]                    │
 │  ├─ masses          : float[]                   │
 │  ├─ sizes           : Vec3[]                    │
-│  └─ health          : int32_t[]                 │
+│  ├─ health          : int32_t[]                 │
+│  └─ neuralControls  : NeuralControl[]           │
 ├─────────────────────────────────────────────────┤
 │  METADATA                                       │
 │  ├─ _idToLocal      : unordered_map (O(1))      │
@@ -98,7 +99,7 @@ Double buffering enables **concurrent lock-free reads** (reader↔writer):
 | `MSG_CONNECT (0x10)` | `[1B type]` | Client connection → player entity creation |
 | `MSG_WELCOME (0x11)` | `[1B type][4B entityId]` | Server response with assigned ID |
 | `MSG_INPUT (0x12)` | `[1B type][4B entityId][12B direction]` | Player input (direction Vec3) |
-| `MSG_STATE (0x13)` | `[1B type][2B count][{4B id, 12B pos, 12B size, 4B hp}×N]` | World state broadcast |
+| `MSG_STATE (0x13)` | `[1B type][2B count][{4B id, 12B pos, 12B size, 4B hp, 12B neural}×N]` | World state broadcast |
 
 ---
 

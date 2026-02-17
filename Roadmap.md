@@ -60,8 +60,8 @@
 
 ## Phase 4: Total Immersion & BCI — 🔮 FUTURE
 
-- [ ] OpenBCI integration (EEG/EMG)
-- [ ] Neural signal mapping → ECS components
+- [x] OpenBCI integration (EEG/EMG) — Basic Driver & FFT
+- [ ] Neural signal mapping (Advanced) → ECS components
 - [ ] NeRF / photorealistic rendering
 - [ ] Haptic feedback
 - [ ] Spatial audio (physical sound propagation)

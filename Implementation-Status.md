@@ -18,6 +18,7 @@
 | **PhysicsGPU** | CUDA gravity + Euler kernel | ✅ 100% | Inline stubs without nvcc |
 | **SystemScheduler** | Component DAG, stages | ✅ 100% | ThreadPool + Latch integrated |
 | **ThreadPool** | Workers, Task Queue, Futures | ✅ 100% | std::vector\<std::thread\> |
+| **OpenBCI** | EEG Driver, FFT, Concentration | ✅ 100% | Integrated via NeuralControl |
 | **Math** | Vec3, Quat, BoundaryBox, CUDA | ✅ 100% | `__host__ __device__` |
 | **Authoritative Server** | Network class + scheduler + broadcast | ✅ 100% | main.cpp via Network.hpp |
 | **3D Client** | OpenGL + client prediction | ✅ 90% | Basic reconciliation |
