@@ -82,7 +82,7 @@ Each chunk (255×∞×255 units) is a self-contained `Partition`:
 
 ```
 ┌─────────────────────────────────────────────────┐
-│                  Partition (Chunk)               │
+│                  Partition (Chunk)              │
 ├─────────────────────────────────────────────────┤
 │  HOT DATA (double-buffered, PinnedAllocator)    │
 │  ├─ positions[2]    : Vec3[]   (write/read)     │
@@ -123,7 +123,7 @@ Double buffering enables **concurrent lock-free reads** (reader↔writer):
 ```
 ┌──────────────┐         UDP 7777          ┌────────────────────┐
 │   3D Client  │ ────── MSG_CONNECT ─────→ │   Server (main)    │
-│   (visual)   │ ────── MSG_INPUT ───────→ │                    │
+│   (visual)   │ ───── MSG_INPUTS ───────→ │                    │
 │              │ ←───── MSG_WELCOME ────── │  Network class     │
 │  Local       │ ←───── MSG_STATE ──────── │  ├─ RX: consume    │
 │  Prediction  │                           │  ├─ TX: broadcast  │
@@ -134,14 +134,114 @@ Double buffering enables **concurrent lock-free reads** (reader↔writer):
 └──────────────┘                           └────────────────────┘
 ```
 
+## Client-Side Sequence Diagram (Mermaid)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant HMD as Casque VR (client)
+    participant BCIHW as OpenBCI Cyton (8ch/250Hz)
+    participant BCID as OpenBCIDriver
+    participant BCM as SignalMetrics + Riemannian + NeuralMetrics
+    participant NC as Network (client)
+    participant UDP as UDP Socket (client)
+    participant REM as Server endpoint :7777
+
+    rect rgb(245, 250, 255)
+    note over BCIHW,BCM: Acquisition BCI locale (état = signal brut → features)
+    loop Every ~4 ms (250 Hz)
+        BCIHW->>BCID: 33-byte serial frame (EEG brut)
+        BCID->>BCID: parse data[2 + ch×3], ch=0..7
+        Note right of BCID: État: samples temporels\npar canal (8×int24)
+    end
+    loop Every update window
+        BCID->>BCM: PSD[8][128] (FFT 256, Hann)
+        BCM->>BCM: calcule R(t), δ_R, D_M
+        BCM-->>HMD: {alpha,beta,conc,muscle_alert}
+        Note right of BCM: État: features normalisées\n(prêtes gameplay)
+    end
+    end
+
+    rect rgb(245, 255, 245)
+    note over HMD,REM: Uplink (client → serveur)
+    HMD->>NC: Inputs (keys/axes) + neuralData
+    Note right of NC: MSG_INPUTS\n[Type][EntityId][KeyCount+Keys][AxisCount+Axes][alpha,beta,conc,blink]
+    NC->>UDP: serialize packet (bytes)
+    Note right of UDP: État: payload réseau\n(packé, non interprété)
+    UDP->>REM: UDP datagram to :7777
+    end
+
+    rect rgb(255, 255, 240)
+    note over REM,HMD: Downlink (serveur → client)
+    REM-->>UDP: UDP MSG_STATE
+    UDP-->>NC: datagram bytes
+    NC->>NC: dispatch_packet(MSG_STATE)\n+ dispatch_state_update()
+    Note right of NC: État: snapshot monde\n{id,pos,size,hp}×N
+    NC->>HMD: local prediction + reconciliation
+    end
+```
+
+## Server-Side Sequence Diagram (Mermaid)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant INET as NIC/UDP ingress (:7777)
+    participant KMOD as kernel lpl_kmod (Netfilter)
+    participant SHM as RX/TX Rings (LplSharedMemory)
+    participant DEV as /dev/lpl_driver (mmap + ioctl)
+    participant NK as Network (server)
+    participant ECS as SystemScheduler + WorldPartition
+    participant PHY as Physics (CUDA/CPU)
+    participant KTX as kernel TX worker
+    participant OUT as NIC/UDP egress
+
+    rect rgb(245, 255, 245)
+    note over INET,ECS: Réception + application des commandes joueur/neural
+    INET->>KMOD: UDP datagram (MSG_INPUTS)
+    KMOD->>SHM: enqueue RxPacket (RX ring head++)
+    Note right of SHM: État: bytes réseau\nqueue lock-free
+    NK->>DEV: mmap RX read
+    NK->>NK: network_consume_packets()
+    NK->>ECS: dispatch_packet(MSG_INPUTS)
+    ECS->>ECS: handle_input_key/axis/neural
+    Note right of ECS: État: write buffer ECS\n(vitesse/forces/flags)
+    end
+
+    rect rgb(255, 248, 245)
+    note over ECS,PHY: Tick simulation serveur
+    ECS->>PHY: physicsTick(writeIdx)
+    alt CUDA available
+        PHY-->>ECS: GPU update
+    else CPU fallback
+        PHY-->>ECS: CPU update
+    end
+    ECS->>ECS: migration inter-chunk
+    ECS->>ECS: swapBuffers() write→read
+    Note right of ECS: État: snapshot cohérent\nreadIdx prêt à diffuser
+    end
+
+    rect rgb(255, 255, 240)
+    note over NK,OUT: Diffusion état autoritaire
+    NK->>NK: broadcast_state(readIdx)
+    Note right of NK: MSG_STATE\n[Type][Count][id,pos,size,hp]×N
+    NK->>SHM: enqueue TxPacket (TX ring)
+    NK->>DEV: ioctl(LPL_IOC_KICK_TX)
+    DEV->>KTX: wake TX thread
+    KTX->>SHM: dequeue TX packets
+    KTX->>OUT: kernel_sendmsg() UDP clients
+    end
+
+```
+
 ### Protocol Messages
 
 | Message | Format | Description |
 |---------|--------|-------------|
 | `MSG_CONNECT (0x10)` | `[1B type]` | Client connection → player entity creation |
 | `MSG_WELCOME (0x11)` | `[1B type][4B entityId]` | Server response with assigned ID |
-| `MSG_INPUT (0x12)` | `[1B type][4B entityId][12B direction]` | Player input (direction Vec3) |
-| `MSG_STATE (0x13)` | `[1B type][2B count][{4B id, 12B pos, 12B size, 4B hp, 12B neural}×N]` | World state broadcast |
+| `MSG_INPUTS (0x12)` | `[1B type][4B entityId][KeyCount+Keys][AxisCount+Axes][optional 13B neural]` | Unified input packet (keys, axes, optional neural) |
+| `MSG_STATE (0x13)` | `[1B type][2B count][{4B id, 12B pos, 12B size, 4B hp}×N]` | World state broadcast |
 
 ---
 
