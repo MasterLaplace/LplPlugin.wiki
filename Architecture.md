@@ -1,5 +1,47 @@
 # Architecture
 
+## Repository Layout
+
+```
+LplPlugin/
+├── shared/          ← lpl_protocol.h + Math.hpp  (shared by all plugins)
+├── kernel/          ← lpl_kmod.c                  (produces lpl_kmod.ko)
+├── engine/          ← ECS/WorldPartition/Physics   (header-only library)
+├── bci/
+│   ├── include/     ← OpenBCIDriver, SignalMetrics, RiemannianGeometry, NeuralMetrics
+│   └── tests/       ← 24 unit tests (test_metrics, test_riemannian)
+└── apps/
+    ├── server/      ← authoritative server (engine + bci)
+    ├── benchmark/   ← CPU benchmark (engine only)
+    └── client/      ← 3D OpenGL client (engine + bci)
+```
+
+---
+
+## BCI Closed-Loop Pipeline
+
+```
+[OpenBCI Cyton — 8 ch / 250 Hz]
+    ↓  USB serial — 33-byte packets
+OpenBCIDriver::worker_loop() → BciRingBuffer (lock-free)
+    ↓
+OpenBCIDriver::update() — parse data[2 + ch×3] for ch 0..7
+    ↓
+FFT per channel (Hann window, 256 pts) → PSD[8][128 bins]
+    ↓
+┌─────────────────────────────────────────────────────┐
+│  SignalMetrics::schumacher()  →  R(t) 40-70 Hz      │  muscle tension
+│  RiemannianGeometry::riemannian_distance() → δ_R    │  cognitive state
+│  RiemannianGeometry::mahalanobis_distance() → D_M   │  anomaly detection
+└─────────────────────────────────────────────────────┘
+    ↓
+NeuralMetrics::from_state() → { muscle_tension, stability, concentration }
+    ↓
+ECS ComponentID::NEURAL → SystemScheduler → WorldPartition adaptation
+```
+
+---
+
 ## Zero-Copy Pipeline (NIC ↔ GPU)
 
 ```

@@ -58,17 +58,23 @@
 
 ---
 
-## Phase 4: Total Immersion & BCI — 🔮 FUTURE
+## Phase 4: Total Immersion & BCI — 🔮 IN PROGRESS
 
-- [x] OpenBCI integration (EEG/EMG) — Basic Driver & FFT
-- [ ] Neural signal mapping (Advanced) → ECS components
+- [x] OpenBCI Cyton driver — 8-channel, 250 Hz, USB serial, lock-free ring buffer
+- [x] Per-channel FFT with Hann window (256 pts) — PSD per channel
+- [x] `SignalMetrics` — Schumacher $R(t)$, sliding RMS, baseline calibration (12 unit tests ✅)
+- [x] `RiemannianGeometry` — $\delta_R$ affine-invariant, $D_M$ Mahalanobis, Jacobi decomposition (12 unit tests ✅)
+- [x] `NeuralMetrics` — normalised struct `from_state()`, `muscle_alert` threshold
+- [ ] Auto-calibration phase (30s rest → compute `baseline_R`)
+- [ ] Visual feedback loop conditioned on `NeuralMetrics` (reduce stimulus when `muscle_alert` is set)
+- [ ] Neural signal mapping (motor imagery decoding) → ECS components
 - [ ] NeRF / photorealistic rendering
 - [ ] Haptic feedback
 - [ ] Spatial audio (physical sound propagation)
 - [ ] Custom RTOS for strict determinism
 - [ ] GPUDirect RDMA (NIC → VRAM direct, if hardware available)
 
-**Success criteria**: Functional FullDive prototype with BCI.
+**Success criteria**: Functional FullDive prototype with closed-loop BCI adaptation.
 
 ---
 

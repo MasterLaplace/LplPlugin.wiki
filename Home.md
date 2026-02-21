@@ -1,8 +1,8 @@
-# 🚀 LplPlugin — Zero-Copy Real-Time VR Engine
+# 🚀 LplPlugin — Closed-Loop Adaptive BCI Platform
 
-> **Goal**: Build a real **Sword Art Online (SAO)** — a FullDive VR experience where the boundary between physical and virtual worlds disappears.
+> **Goal**: Build a real **Sword Art Online (SAO)** — a FullDive VR experience where the boundary between physical and virtual worlds disappears, driven by real neural signals.
 
-LplPlugin is a high-performance, data-oriented game engine written in **C/C++20** and **CUDA**, designed from the ground up to eliminate every unnecessary abstraction layer between the **network card** and the **GPU**. The engine achieves **sub-millisecond latency** (62.55µs measured) with **zero packet loss**.
+LplPlugin is a high-performance, data-oriented **closed-loop BCI platform** written in **C/C++20** and **CUDA**. It combines a Linux kernel module for zero-copy UDP ingestion, a full ECS simulation engine, and a standalone BCI plugin (OpenBCI Cyton, 8 channels) that computes scientifically-grounded neural metrics in real time — feeding back into the simulation loop.
 
 ---
 
@@ -14,15 +14,23 @@ LplPlugin is a high-performance, data-oriented game engine written in **C/C++20*
 | **Packet loss** | 0.00% (1000/1000) |
 | **Throughput** | ~495 pkt/s |
 | **Physics (50 entities)** | 0.055 ms/frame |
-| **Core completion** | ~96% (14 modules) |
-| **MVP score** | ~85% |
+| **BCI channels** | 8 ch / 250 Hz (OpenBCI Cyton) |
+| **BCI modules** | 13 ✅ (SignalMetrics, Riemannian, Mahalanobis) |
+| **Unit tests** | 24 / 24 ✅ |
+| **MVP score** | ~88% |
 
 ---
 
 ## 🏗️ Architecture at a Glance
 
 ```
-UDP Packet (port 7777)
+[OpenBCI Cyton — 8 ch / 250 Hz] ──────────────────────────────┐
+    ↓ USB serial / raw parse                              [BCI Plugin]
+    FFT + SignalMetrics R(t) + RiemannianGeometry δ_R + D_M
+    NeuralMetrics::from_state() → ECS ComponentID::NEURAL
+    ↓ ─────────────────────────────────────────────────┘
+
+UDP Packet (port 7777)                                [Network / Kernel]
     ↓
 Netfilter Hook (kernel module — NF_INET_PRE_ROUTING)
     ↓
@@ -30,7 +38,7 @@ RxRingBuffer (mmap'd LplSharedMemory, atomic head/tail)
     ↓
 Network::network_consume_packets() → dispatch to WorldPartition chunks
     ↓
-SystemScheduler ECS (auto DAG: RingConsume → ClientIO → Physics)
+SystemScheduler ECS (auto DAG: RingConsume → ClientIO → Physics → Neural)
     ↓
 WorldPartition::step()
     ├─ GPU path: cudaHostGetDevicePointer → CUDA kernel
@@ -54,7 +62,7 @@ Network::broadcast_state() → TxRingBuffer → ioctl kick → kernel TX thread 
 
 ### Technical Reference
 - **[[Tech Stack & Build|Tech-Stack-and-Build]]** — Languages, tools, prerequisites, build targets
-- **[[Modules|Modules]]** — All 15 implemented modules (Kernel, ECS, Physics, Network, Scheduler…)
+- **[[Modules|Modules]]** — All 27 implemented modules (Kernel, ECS, Physics, Network, BCI…13 modules…)
 - **[[Architectural Decisions|Architectural-Decisions]]** — 15 ADRs with rationale and benchmarks
 
 ### Status & Results

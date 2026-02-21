@@ -17,18 +17,40 @@
 - NVIDIA CUDA Toolkit (optional — automatic CPU fallback)
 - GLFW + GLEW + OpenGL (only for `visual` client)
 
+## Repository Layout
+
+```
+LplPlugin/
+├── Makefile              ← orchestrator (exports CC/CXX/NVCC to sub-Makefiles)
+├── shared/               ← lpl_protocol.h, Math.hpp
+├── kernel/               ← lpl_kmod.c + Makefile
+├── engine/               ← all ECS/physics headers + PhysicsGPU.cu
+├── bci/
+│   ├── include/          ← OpenBCIDriver.hpp, SignalMetrics.hpp,
+│   │                        RiemannianGeometry.hpp, NeuralMetrics.hpp
+│   ├── tests/            ← test_metrics.cpp, test_riemannian.cpp
+│   └── Makefile
+└── apps/
+    ├── server/           ← main.cpp  (-I../../shared -I../../engine -I../../bci/include)
+    ├── benchmark/        ← benchmark.cpp  (-I../../shared -I../../engine)
+    └── client/           ← visual.cpp  (-I../../shared -I../../engine -I../../bci/include)
+```
+
+All path resolution is handled via `-I` flags in sub-Makefiles — **no `#include` path changes** were needed when restructuring.
+
 ## Build Targets
 
 | Target | Command | Description |
 |--------|---------|-------------|
-| `all` | `make` | Build `driver` + `engine` |
+| `all` | `make` | Build `driver` + `server` |
 | `driver` | `make driver` | Kernel module `lpl_kmod.ko` (built in `/tmp/lpl_kernel_build`) |
-| `engine` | `make engine` | Authoritative CUDA server (or g++ fallback without nvcc) |
+| `server` | `make server` | Authoritative server — CUDA if available, g++ fallback |
 | `benchmark` | `make benchmark` | CPU benchmark — 10k entities, 100 frames, `-O3 -march=native` |
-| `visual` / `client` | `make visual` | 3D OpenGL client (requires `-lglfw -lGLEW -lGL`) |
+| `visual` | `make visual` | 3D OpenGL client (requires `-lglfw -lGLEW -lGL`) |
+| `test` | `make -C bci test` | BCI unit tests — 24 tests (SignalMetrics + RiemannianGeometry) |
 | `install` | `make install` | `insmod lpl_kmod.ko` + `chmod 666 /dev/lpl_driver` |
 | `uninstall` | `make uninstall` | `rmmod lpl_kmod` |
-| `run` | `make run` | Launch `./engine` |
+| `run` | `make run` | Launch `./server` |
 | `clean` | `make clean` | Remove all build artifacts |
 | `logs` | `make logs` | `dmesg | tail -20` |
 
