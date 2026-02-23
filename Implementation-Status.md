@@ -20,7 +20,12 @@
 
 | Module | Feature | Status | Notes |
 |--------|---------|--------|-------|
-| **Network** | Unified class (driver + socket fallback) | ✅ 100% | Header-only, dual-mode |
+| **Network** | Transport pur (driver + socket fallback + dispatch → PacketQueue) | ✅ 100% | Header-only, tri-mode |
+| **Core** | Point d'entrée unifié (composition de tous les sous-systèmes) | ✅ 100% | run() / runVariableDt() |
+| **InputManager** | État inputs par entité (clavier, axes, neural) | ✅ 100% | computeMovementVelocity() partagé |
+| **PacketQueue** | Queues typées thread-safe (Connect, Welcome, State, Input) | ✅ 100% | drain() par frame |
+| **SessionManager** | Gestion sessions serveur (connect, broadcast) | ✅ 100% | entityId à partir de 100 |
+| **Systems** | Factory functions pour systèmes ECS réutilisables | ✅ 100% | 8 systèmes (PreSwap + PostSwap) |
 | **FlatAtomicsHashMap** | Lock-free, wait-free get | ✅ 100% | forEach safe |
 | **Morton** | 2D/3D encoding + bias | ✅ 100% | — |
 | **SpinLock** | RAII, `_mm_pause` | ✅ 100% | — |
@@ -30,8 +35,8 @@
 | **Dynamic Octree** | Rebuild + query | ✅ 80% | Not integrated automatically in step() |
 | **WorldPartition** | Chunk orchestrator GPU/CPU | ✅ 100% | Double buffer + migration |
 | **PhysicsGPU** | CUDA gravity + Euler kernel | ✅ 100% | Inline stubs without nvcc |
-| **SystemScheduler** | Component DAG, stages | ✅ 100% | ThreadPool + Latch integrated |
-| **ThreadPool** | Workers, Task Queue, Futures | ✅ 100% | std::vector\<std::thread\> |
+| **SystemScheduler** | Component DAG, PreSwap/PostSwap phases | ✅ 100% | ThreadPool + Latch integrated |
+| **ThreadPool** | Workers (while-loop), Task Queue, Futures | ✅ 100% | Fixed: workers loop correctly |
 
 ### Plugin `bci/`
 
@@ -55,8 +60,9 @@
 
 | Executable | Feature | Status | Notes |
 |------------|---------|--------|-------|
-| **Authoritative Server** | Network + scheduler + broadcast | ✅ 100% | `apps/server/main.cpp` |
-| **3D Client** | OpenGL + client prediction | ✅ 90% | Basic reconciliation |
+| **Authoritative Server** | Core + Systems + broadcast 60Hz | ✅ 100% | `apps/server/main.cpp` (~130 lines) |
+| **3D Desktop Client** | Core + 11 Systems + BCI + OpenGL 2.1 | ✅ 95% | `apps/client/visual.cpp` (~668 lines) |
+| **Android Client** | Core + Systems + OpenGL ES 2.0 + tactile | ✅ 100% | `apps/client/visual_android.cpp` |
 | **Benchmark** | CPU benchmark — 10k entities, 100 frames | ✅ 100% | `-O3 -march=native` |
 | **Collision** | AABB impulse + iterative solver | ✅ 90% | 4 iterations, auto wake |
 | **Collision Broadphase** | Brute-force ≤32 / octree beyond | ✅ 100% | — |
@@ -66,7 +72,7 @@
 | Feature | Status | Notes |
 |---------|--------|-------|
 | **Server Meshing** | ⬜ 0% | Architecture ready (chunk = unit) |
-| **Session Management** | ⬜ 0% | RCU planned |
+| **Session Management** | ✅ 100% | SessionManager + PacketQueue + Systems (RCU planned) |
 | **GPUDirect RDMA** | ⬜ 0% | Requires specific hardware |
 | **Compression** | ⬜ 0% | Protocol already variable-length |
 | **BCI Auto-calibration** | ⬜ 0% | 30s rest phase → baseline_R |
@@ -78,13 +84,13 @@
 
 **BCI plugin (13 modules)**: 100% ✅ — SignalMetrics (5), RiemannianGeometry (4), OpenBCIDriver (3), NeuralMetrics (1)
 
-**Core engine (11 modules)**: ~96% — Dynamic Octree at 80%, rest at 100%
+**Core engine (17 modules)**: ~98% — Dynamic Octree at 80%, rest at 100%
 
-**Applications (5)**: ~94% — OpenGL client at 90%, rest at 100%
+**Applications (6)**: ~97% — Desktop client at 95%, rest at 100%
 
-**Advanced features**: ~15% — collision ✅, server meshing ⬜, sessions ⬜, GPUDirect ⬜
+**Advanced features**: ~30% — collision ✅, sessions ✅, server meshing ⬜, GPUDirect ⬜
 
-**Estimated weighted score**: **~88%** of functional MVP (up from 85% before BCI sprint)
+**Estimated weighted score**: **~93%** of functional MVP
 
 ---
 

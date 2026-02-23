@@ -1,6 +1,6 @@
 # Modules
 
-All 15 implemented modules are described below. See also [[Architectural Decisions|Architectural-Decisions]] for the rationale behind key design choices.
+All 21 implemented modules are described below. See also [[Architectural Decisions|Architectural-Decisions]] for the rationale behind key design choices.
 
 ---
 
@@ -57,37 +57,30 @@ All 15 implemented modules are described below. See also [[Architectural Decisio
 
 ## 5.3 Network — `Network.hpp`
 
-**Role**: Unified networking class (header-only). Manages driver/socket initialization, packet consumption, client tracking, and state broadcasting.
+**Role**: Transport réseau pur — envoi/réception/sérialisation de paquets UDP. Dispatch vers des `PacketQueue` typées pour consommation par les systèmes ECS. Ne contient plus de logique métier (session, inputs, physique).
 
-**Dual-mode**:
-- **Kernel driver** (default): `open("/dev/lpl_driver")` → `mmap(LplSharedMemory)` → zero-copy RX/TX via ring buffers
-- **Socket fallback** (`-DLPL_USE_SOCKET`): standard `recvfrom()`/`sendto()` for development/testing without the kernel module
+**Trois modes** (résolution automatique) :
+- **Kernel driver** (production) : `open("/dev/lpl_driver")` → `mmap(LplSharedMemory)` → zero-copy RX/TX via ring buffers
+- **Socket fallback** (serveur WSL/dev) : si le driver n'est pas disponible, utilise un socket UDP standard (`recvfrom`/`sendto` non-bloquant)
+- **Socket forcé** (`-DLPL_USE_SOCKET`, client/Android) : socket UDP uniquement, pas de tentative driver
 
-**Server-side API**:
-
-| Method | Description |
-|--------|-------------|
-| `network_init()` | Opens driver (or creates UDP socket), maps shared memory |
-| `network_consume_packets(world)` | Drains RX ring, dispatches `MSG_CONNECT`/`MSG_INPUT`/`MSG_STATE` |
-| `broadcast_state(world)` | Serializes all entities → sends `MSG_STATE` to each `ClientEndpoint` via TX ring |
-| `handle_connect(world, ip, port)` | Creates player entity, stores `ClientEndpoint`, sends `MSG_WELCOME` |
-| `handle_input(world, entityId, dir)` | Applies velocity to entity (server-authoritative) |
-| `size()` | Returns the number of connected clients |
-
-**Client-side API**:
+**API commune (transport)** :
 
 | Method | Description |
 |--------|-------------|
-| `send_connect(ip, port)` | Sends `MSG_CONNECT` to server |
-| `send_input(entityId, dir)` | Sends `MSG_INPUT` with direction vector |
-| `set_server_info(ip, port)` | Stores server address for outbound packets |
-| `dispatch_state_update(world, ...)` | Applies received `MSG_STATE` to local world (create or update entities) |
-| `get_local_entity_id()` / `is_connected()` | Connection state accessors |
+| `network_init()` | Ouvre driver (ou crée socket), prépare le transport |
+| `network_cleanup()` | Ferme driver/socket, libère mmap |
+| `network_consume_packets(queue)` | Draine RX ring/socket, désérialise → `PacketQueue` |
+| `send_connect(ip, port)` | Envoie `MSG_CONNECT` au serveur |
+| `send_welcome(ip, port, entityId)` | Envoie `MSG_WELCOME` à un client |
+| `send_inputs(entityId, keys, axes, neural)` | Sérialise et envoie `MSG_INPUTS` |
+| `send_state(ip, port, data, len)` | Envoie un paquet `MSG_STATE` brut |
+| `set_server_info(ip, port)` | Stocke l'adresse serveur pour les envois client |
 
-**Key design**:
-- `ClientEndpoint` struct: `{ip, port, entityId}` — server tracks all connected clients
-- Packet dispatch uses `RxPacket.src_ip`/`src_port` for client identification
-- TX path: writes `TxPacket` to TX ring → `ioctl(LPL_IOC_KICK_TX)` → kernel thread sends UDP
+**Design** :
+- **Découplage** : `Network` ne connaît plus `WorldPartition` ni `InputManager`. Il pousse des événements typés (`ConnectEvent`, `WelcomeEvent`, `StateUpdateEvent`, `InputEvent`) dans les `PacketQueue`.
+- **Les systèmes ECS** (dans `Systems.hpp`) consomment ces événements via `drain()` et mutent le monde.
+- **Fallback transparent** : côté serveur (sans `LPL_USE_SOCKET`), le constructeur tente `/dev/lpl_driver` ; si absent, il crée un socket UDP sur le port 7777. Un flag `_useKernelDriver` trace le mode actif.
 
 ---
 
@@ -322,25 +315,48 @@ positions[idx] += velocities[idx] * dt;
 
 ## 5.14 SystemScheduler — `SystemScheduler.hpp`
 
-**Role**: ECS scheduler with automatic component dependency analysis (DAG).
+**Role**: ECS scheduler with automatic component dependency analysis (DAG) and **two execution phases** : PreSwap et PostSwap.
 
 **Design**:
 - Each system declares which components it reads/writes via `ComponentAccess`
-- The scheduler builds an **execution DAG**:
+- The scheduler builds an **execution DAG** per phase :
   - Two systems writing the same component → **serialized** (different stages)
   - Write + Read on the same component → **serialized**
   - Two Reads → **parallelizable** (same stage)
-- Execution proceeds by ordered stages
+- Execution proceeds by ordered stages within each phase
+
+**Phases** :
+- **PreSwap** : mutation du write buffer (réseau, inputs, physique)
+- **PostSwap** : lecture du read buffer stable (broadcast, rendu, caméra)
 
 **Declarable components**: `Position`, `Velocity`, `Forces`, `Mass`, `Rotation`, `Size`, `Health`, `NeuralControl`
 
-**Systems registered in main.cpp**:
+**Server systems registered** (via `Systems.hpp`) :
 
-| System | Priority | Access | Stage |
-|--------|----------|--------|-------|
-| `RingConsume` | -20 | Position/Velocity/Health/Mass/Size: Write | 1 |
-| `ClientIO` | -10 | Position/Velocity/Health/Mass/Size: Write | 2 (conflict with RingConsume) |
-| `Physics` | 0 | Position/Velocity/Forces: Write, Mass: Read | 3 (conflict with ClientIO) |
+| System | Priority | Phase | Access |
+|--------|----------|-------|--------|
+| `NetworkReceive` | -20 | PreSwap | — (écrit dans les queues) |
+| `Session` | -15 | PreSwap | Position/Velocity/Health/Mass/Size: Write |
+| `InputProcessing` | -10 | PreSwap | — (écrit dans InputManager) |
+| `Movement` | -5 | PreSwap | Velocity: Write |
+| `Physics` | 0 | PreSwap | Position/Velocity/Forces: Write, Mass: Read |
+| `Broadcast` | 0 | PostSwap | Position/Size/Health: Read |
+
+**Client systems** (11 systèmes — see `visual.cpp`) :
+
+| System | Priority | Phase | Description |
+|--------|----------|-------|-------------|
+| `NetworkReceive` | -20 | PreSwap | packet → PacketQueue |
+| `Welcome` | -18 | PreSwap | WelcomeEvent → myEntityId |
+| `StateReconciliation` | -15 | PreSwap | StateUpdateEvent → monde local |
+| `BCISystem` | -10 | PreSwap | BCI source → InputManager |
+| `LocalInput` | -8 | PreSwap | GLFW keys → InputManager |
+| `Spawn` | -6 | PreSwap | création entité locale |
+| `Movement` | -5 | PreSwap | InputManager → vélocité |
+| `Physics` | 0 | PreSwap | world.step(dt) |
+| `InputSend` | 15 | PreSwap | sérialise → MSG_INPUTS |
+| `Camera` | 0 | PostSwap | suivi de l'entité |
+| `Render` | 10 | PostSwap | OpenGL draw |
 
 **Parallelism**:
 - Integrates **ThreadPool** for concurrent execution of systems within the same stage
@@ -380,6 +396,132 @@ positions[idx] += velocities[idx] * dt;
   - **Concentration** ratio (`Beta / (Alpha + Beta)`) with exponential smoothing.
   - Eye blink detection via thresholding.
 - **ECS Integration**: Direct bridge between `NeuralState` and the `NeuralControl` component in the `Partition`.
+
+---
+
+## 5.17 Core — `Core.hpp`
+
+**Role**: Point d'entrée unifié de l'engine — composition de tous les sous-systèmes. Classe unique utilisée côté serveur et client.
+
+**Possède** (composition, pas héritage) :
+- `WorldPartition` — chunks, ECS, double buffer
+- `Network` — transport UDP (driver / socket)
+- `SystemScheduler` — ordonnancement DAG (PreSwap / PostSwap)
+- `InputManager` — état inputs par entité
+- `PacketQueue` — queues typées pour dispatch réseau
+- `SessionManager` — gestion sessions (serveur)
+
+**Boucles principales** :
+
+| Method | Usage | Description |
+|--------|-------|-------------|
+| `run(threaded)` | Serveur | Boucle fixe 60Hz (`FRAME_TIME_NS = 16.6ms`). `threaded=true` → parallélisme intra-stage |
+| `runVariableDt(computeDt, onPostLoop)` | Client | Boucle variable, le client fournit son propre delta time |
+
+**Lifecycle** :
+- Constructeur : installe `sigaction(SIGINT)` (sans `SA_RESTART`), `gpu_init()`, `network_init()`
+- `registerSystem(SystemDescriptor)` → `buildSchedule()` → `run()` ou `runVariableDt()`
+- `stop()` : met `_running = false` (atomic), la boucle sort au prochain tour
+- Destructeur : `network_cleanup()`, `gpu_cleanup()`
+
+**Singleton protection** : une seule instance `Core` en mémoire (sinon `throw`).
+
+---
+
+## 5.18 InputManager — `InputManager.hpp`
+
+**Role**: Gestionnaire d'inputs unifié (clavier, axes, neural) par entité. Utilisé côté serveur (état autoritaire depuis les paquets réseau) et côté client (état local depuis GLFW/BCI + client-side prediction).
+
+**InputState per entity** :
+- `bool keys[512]` — état des touches
+- `float axes[16]` — axes analogiques (joystick/souris)
+- `NeuralInputState` — `{ alpha, beta, concentration, blinkDetected, blinkPrev, isGrounded }`
+
+**Key methods** :
+
+| Method | Description |
+|--------|-------------|
+| `setKeyState(entityId, key, pressed)` | Met à jour l'état d'une touche |
+| `setAxis(entityId, axisId, value)` | Met à jour un axe analogique |
+| `setNeural(entityId, alpha, beta, conc, blink)` | Met à jour les données neurales |
+| `getOrCreate(entityId)` | Crée un InputState si absent |
+| `computeMovementVelocity(entityId, currentVel, speed)` | Calcule la vélocité depuis WASD + modulation neurale |
+| `updateGroundedState(entityId, velY, threshold)` | Met à jour l'état "grounded" pour le saut |
+
+**Logique partagée `computeMovementVelocity()`** :
+- WASD → X/Z velocity (keys W=87, A=65, S=83, D=68)
+- Neural speed scale : `concentration [0..1] → scale [0.70x .. 1.30x]`
+- Blink jump : rising-edge detection, uniquement si `isGrounded`
+- Formule identique serveur (autoritaire) et client (prediction) → pas de duplication
+
+---
+
+## 5.19 PacketQueue — `PacketQueue.hpp`
+
+**Role**: Queues typées thread-safe pour le dispatch de paquets réseau désérialisés. Architecture découplée : Network pousse, les systèmes ECS consomment.
+
+**Event types** :
+
+| Type | Server/Client | Description |
+|------|---------------|-------------|
+| `ConnectEvent` | Serveur | `{srcIp, srcPort}` — `MSG_CONNECT` reçu |
+| `WelcomeEvent` | Client | `{entityId}` — `MSG_WELCOME` reçu |
+| `StateUpdateEvent` | Client | `{vector<StateEntityData>}` — `MSG_STATE` reçu |
+| `InputEvent` | Serveur | `{entityId, keys, axes, neural}` — `MSG_INPUTS` reçu |
+
+**TypedQueue\<T\>** :
+- `push(T)` : producteur unique (Network thread)
+- `drain()` → `vector<T>` : consommateur unique (système ECS chaque frame)
+- Protection par `std::mutex` (faible contention, un push/drain par frame)
+
+**Queues exposées** : `connects`, `welcomes`, `states`, `inputs`
+
+---
+
+## 5.20 SessionManager — `SessionManager.hpp`
+
+**Role**: Gestion des sessions clients côté serveur. Stocke les `ClientEndpoint` et orchestre connexion + broadcast.
+
+**handleConnections(queue, world, network, inputManager)** :
+1. `drain()` les `ConnectEvent` depuis `PacketQueue`
+2. Skip les doublons (même IP+port)
+3. Crée l'entité joueur (`_nextEntityId++`, commence à 100)
+4. Crée un `InputState` via `InputManager::getOrCreate()`
+5. Envoie `MSG_WELCOME` au client
+6. Enregistre le `ClientEndpoint {entityId, ip, port}`
+
+**broadcast_state(world, network)** :
+- Sérialise toutes les entités (32 octets chacune : `id + pos + size + hp`)
+- Envoie `MSG_STATE` à chaque client connecté
+
+**API** :
+
+| Method | Description |
+|--------|-------------|
+| `handleConnections(...)` | Traite les événements de connexion |
+| `broadcast_state(world, network)` | Broadcast l'état du monde |
+| `getClientCount()` | Nombre de clients connectés |
+
+---
+
+## 5.21 Systems — `Systems.hpp`
+
+**Role**: Systèmes ECS réutilisables sous forme de factory functions (namespace `Systems::`). Chaque fonction retourne un `SystemDescriptor` prêt à être enregistré dans le scheduler.
+
+**Systèmes fournis** :
+
+| Factory | Phase | Usage | Description |
+|---------|-------|-------|-------------|
+| `NetworkReceiveSystem(net, queue)` | PreSwap | srv+cli | Consomme paquets → PacketQueue |
+| `SessionSystem(session, queue, net, im)` | PreSwap | srv | ConnectEvent → entité + MSG_WELCOME |
+| `InputProcessingSystem(queue, im)` | PreSwap | srv | InputEvent → InputManager |
+| `MovementSystem(im)` | PreSwap | srv+cli | InputManager → vélocité |
+| `PhysicsSystem()` | PreSwap | srv+cli | `world.step(dt)` |
+| `WelcomeSystem(queue, myId, connected)` | PreSwap | cli | WelcomeEvent → connexion |
+| `StateReconciliationSystem(queue)` | PreSwap | cli | StateUpdateEvent → monde local |
+| `BroadcastSystem(session, net)` | PostSwap | srv | Sérialise + envoie MSG_STATE |
+
+Les systèmes spécifiques au client (BCI, Camera, Render, InputSend, LocalInput, Spawn) restent dans l'application car ils dépendent de libs externes (GLFW, OpenGL, BCI).
 
 ---
 
