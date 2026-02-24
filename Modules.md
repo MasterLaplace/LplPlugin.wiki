@@ -1,6 +1,9 @@
 # Modules
 
-All 21 implemented modules are described below. See also [[Architectural Decisions|Architectural-Decisions]] for the rationale behind key design choices.
+The LplPlugin platform is organized into a **Core Engine** (deterministic, tick-based) and **Experimental Plugins** (research modules). The 21 implemented modules are described below. See also [[Architectural Decisions|Architectural-Decisions]] for the rationale behind key design choices.
+
+> **Core Engine**: Modules 5.1–5.15 and 5.17–5.21 form the deterministic simulation core (`shared/`, `kernel/`, `engine/`).
+> **Plugin: BCI** (`plugins/bci/`): Module 5.16 and its associated algorithms (`RiemannianGeometry`, `SignalMetrics`, `NeuralMetrics`) live in `plugins/bci/include/`.
 
 ---
 

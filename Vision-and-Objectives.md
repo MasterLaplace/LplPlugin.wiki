@@ -1,24 +1,36 @@
 # Vision & Objectives
 
-## Ultimate Goal
+## Research Mission
 
-Build a real **Sword Art Online (SAO)**: a **FullDive VR** experience where the boundary between the physical and virtual worlds disappears.
+**LplPlugin** is a modular, deterministic simulation engine designed as an **experimental research platform for FullDive Virtual Reality** — the convergence point between ultra-low latency computing, closed-loop Brain-Computer Interfaces, and real-time embodiment in virtual environments.
 
-## Scientific Ambition
+The project investigates three fundamental research axes:
 
-Aim for the **Turing Prize** through a technical revolution in:
+1. **Deterministic Ultra-Low Latency Computing** — Achieving sub-millisecond tick-to-render latency through zero-copy kernel-level networking, lock-free data structures, and GPU-accelerated physics.
+2. **Massive Real-Time Simulation** — Maintaining 60 Hz stability with 100K+ entities via SoA memory layouts, spatial partitioning (Morton codes, dynamic octrees), and heterogeneous CPU/GPU execution.
+3. **Closed-Loop Neurofeedback Integration** — Bridging Brain-Computer Interfaces (EEG/EMG, OpenBCI) with the simulation engine through Lab Streaming Layer (LSL) synchronization, enabling real-time neural state → virtual embodiment mapping.
 
-- **System latency**: sub-millisecond for total immersion
-- **Massive simulation**: 100k+ entities in real-time
-- **Hardware/Software/BCI convergence**: from silicon to the brain
+## Scientific Context
 
-## Motivation
+Current game engines (Unity, Unreal) introduce dozens of abstraction layers, each adding latency. For immersive neuro-VR, where the sensorimotor loop must be < 20ms end-to-end, this is unacceptable. LplPlugin eliminates unnecessary abstractions by starting from the Linux kernel (custom kernel module for UDP zero-copy) all the way to the GPU (CUDA physics), providing a transparent, measurable, and benchmarkable pipeline.
 
-This project was born from the conviction that current game engines (Unity, Unreal) are too abstract and too slow for true real-time immersion. By starting from the Linux kernel all the way to the GPU, eliminating every unnecessary abstraction layer, it's possible to achieve latencies impossible with conventional stacks.
+The BCI integration (via the `plugins/bci` module) implements neurofeedback metrics derived from the state of the art:
+- **EEG Signal Stability** (Sollfrank et al., 2016) — Riemannian geometry-based distance metrics for classifier confidence assessment.
+- **Muscular Relaxation State** (Schumacher et al., 2015) — High-frequency spectral analysis (40-70 Hz) for EMG artifact detection.
 
-### Flakkari — The Predecessor
+These metrics are designed to be compatible with the **OpenViBE** ecosystem and the **SEAMLESS** research team's paradigms at Inria.
 
-**Flakkari** was a previous personal project featuring a server-authoritative architecture with dynamic packets. It laid the foundations for the network protocol and data-oriented philosophy that are at the heart of LplPlugin.
+## Plugin Architecture
+
+The engine follows a strict **core + plugins** architecture:
+- **Core** (`engine/`, `shared/`, `kernel/`): Deterministic, tick-based simulation engine. No BCI dependencies. Pure C++20 + CUDA.
+- **Plugins** (`plugins/`): Experimental modules that attach to the core engine. Each plugin is an independent research vector.
+  - `plugins/bci/` — EEG/EMG signal processing, Riemannian geometry, neurofeedback metrics.
+  - *(Future)* `plugins/haptics/` — Tactile and vestibular feedback integration.
+
+### Predecessor: Flakkari
+
+**Flakkari** was a previous project featuring a server-authoritative architecture with dynamic packets. It laid the foundations for the network protocol and data-oriented philosophy at the heart of LplPlugin.
 
 ---
 

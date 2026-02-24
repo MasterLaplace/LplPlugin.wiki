@@ -1,6 +1,6 @@
 # Roadmap
 
-## Phase 1: Foundations — ✅ COMPLETED
+## Phase 1: Core Engine Foundations — ✅ COMPLETED
 
 - [x] ECS + kernel Ring Buffer proof of concept
 - [x] Basic CUDA kernel (gravity + semi-implicit Euler)
@@ -13,7 +13,7 @@
 
 ---
 
-## Phase 2: Simulation & Network — 🔄 IN PROGRESS
+## Phase 2: Simulation & Network Research — 🔄 IN PROGRESS
 
 - [x] Complete authoritative server (main.cpp, UDP, SystemScheduler)
 - [x] 3D OpenGL client with client-side prediction
@@ -25,10 +25,11 @@
 - [x] ThreadPool for SystemScheduler (Fork-Join pattern, parallel stages)
 - [x] Unified Network class (`Network.hpp`) replacing NetworkDispatch + raw sockets
 - [x] Bidirectional kernel module (TX ring buffer + kernel thread + ioctl wake)
-- [ ] SIMD Physics (AVX/SSE vectorization for `PhysicsTick`)
-- [ ] Dirty List (migration optimization: check only moving entities)
 - [x] Active/dormant entity system (sleeping) to save computation
 - [x] Real Octree integration (broadphase collision pairs generation)
+- [x] **Research Benchmark Suite** (`benchmark_research.cpp`) — Morton encoding, lock-free data structures, SoA vs AoS, physics scalability sweep
+- [ ] SIMD Physics (AVX/SSE vectorization for `PhysicsTick`)
+- [ ] Dirty List (migration optimization: check only moving entities)
 - [ ] Advanced client prediction (Hermite splines instead of lerp, progressive correction)
 - [ ] Tests with simulated network latency (50-200ms)
 - [ ] Anti-tunneling: raycast across chunks to detect fast entity tunneling
@@ -38,7 +39,27 @@
 
 ---
 
-## Phase 3: Massive Simulation — 📋 PLANNED
+## Phase 3: BCI Plugin & Neurofeedback Research — 🔄 IN PROGRESS
+
+> This phase develops the `plugins/bci/` module as an experimental research vector, aligned with the SEAMLESS team's paradigms at Inria.
+
+- [x] OpenBCI Cyton driver — 8-channel, 250 Hz, USB serial, lock-free ring buffer
+- [x] Per-channel FFT with Hann window (256 pts) — PSD per channel
+- [x] `SignalMetrics` — Schumacher $R(t)$, sliding RMS, baseline calibration (12 unit tests ✅)
+- [x] `RiemannianGeometry` — $\delta_R$ affine-invariant, $D_M$ Mahalanobis, Jacobi decomposition (12 unit tests ✅)
+- [x] `NeuralMetrics` — normalised struct `from_state()`, `muscle_alert` threshold
+- [x] Lab Streaming Layer (LSL) Inlet — `LslSource.hpp` with conditional compilation
+- [ ] **LSL Outlet** — Broadcast corrected EEG timestamps from OpenBCIDriver
+- [ ] Auto-calibration phase (30s rest → compute `baseline_R`)
+- [ ] **OpenViBE Box Algorithms** — `CBoxAlgorithmStabilityMonitor`, `CBoxAlgorithmMuscleRelaxation`
+- [ ] Visual feedback loop conditioned on `NeuralMetrics` (reduce stimulus when `muscle_alert` is set)
+- [ ] Neural signal mapping (motor imagery decoding) → ECS components
+
+**Success criteria**: Closed-loop BCI pipeline with enriched feedback (Sollfrank + Schumacher metrics) running in real-time at < 20ms end-to-end latency.
+
+---
+
+## Phase 4: Massive Simulation & Infrastructure — 📋 PLANNED
 
 - [x] Broadphase collision via octree + adaptive brute-force N² (GPU BVH if possible)
 - [x] Narrow-phase AABB (GJK, simplified SAT, minimum penetration axis)
@@ -58,23 +79,15 @@
 
 ---
 
-## Phase 4: Total Immersion & BCI — 🔮 IN PROGRESS
+## Phase 5: Total Immersion — 🔮 FUTURE
 
-- [x] OpenBCI Cyton driver — 8-channel, 250 Hz, USB serial, lock-free ring buffer
-- [x] Per-channel FFT with Hann window (256 pts) — PSD per channel
-- [x] `SignalMetrics` — Schumacher $R(t)$, sliding RMS, baseline calibration (12 unit tests ✅)
-- [x] `RiemannianGeometry` — $\delta_R$ affine-invariant, $D_M$ Mahalanobis, Jacobi decomposition (12 unit tests ✅)
-- [x] `NeuralMetrics` — normalised struct `from_state()`, `muscle_alert` threshold
-- [ ] Auto-calibration phase (30s rest → compute `baseline_R`)
-- [ ] Visual feedback loop conditioned on `NeuralMetrics` (reduce stimulus when `muscle_alert` is set)
-- [ ] Neural signal mapping (motor imagery decoding) → ECS components
 - [ ] NeRF / photorealistic rendering
-- [ ] Haptic feedback
+- [ ] Haptic feedback (plugin: `plugins/haptics/`)
 - [ ] Spatial audio (physical sound propagation)
 - [ ] Custom RTOS for strict determinism
 - [ ] GPUDirect RDMA (NIC → VRAM direct, if hardware available)
 
-**Success criteria**: Functional FullDive prototype with closed-loop BCI adaptation.
+**Success criteria**: Functional FullDive prototype with multi-modal sensory feedback.
 
 ---
 
