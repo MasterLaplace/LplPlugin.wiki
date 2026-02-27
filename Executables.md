@@ -1,66 +1,63 @@
 # Executables
 
-## `engine` — Authoritative Server
+## `lpl-server` — Authoritative Server
 
-**Source**: `apps/server/main.cpp` (~130 lines)  
-**Build**: `make engine` (or `make`)
+**Source**: `apps/server/main.cpp`
+**Build**: `xmake build lpl-server`
 
 Serveur autoritaire utilisant le `Core` engine :
-- Crée une instance `Core` (GPU + Network initialisés automatiquement)
+- Crée une instance `Core` (Network initialisé automatiquement)
 - Spawne 50 NPCs aléatoires (IDs 1–50) au démarrage
-- Enregistre 7 systèmes ECS via `Systems::` :
+- Enregistre 7 systèmes ECS :
   - **PreSwap** : `NetworkReceive` → `Session` → `InputProcessing` → `Movement` → `Physics`
   - **PostSwap** : `Broadcast` → `ServerMonitor`
 - `core.run(true)` — boucle fixe 60Hz en mode threadé (parallélisme intra-stage)
 - `Ctrl+C` propre via `sigaction` (sans `SA_RESTART`)
 
-**Network** : essaie le driver kernel (`/dev/lpl_driver`) en premier, fallback sur socket UDP si indisponible (WSL, dev).
+**Network** : essaie le driver kernel (`/dev/lpl0`) en premier, fallback sur socket UDP si indisponible.
 
 **Usage**:
 ```sh
-make install   # Load kernel module (optional, socket fallback otherwise)
-make engine && make run
+xmake build lpl-server
+xmake run lpl-server
 ```
 
 ---
 
-## `benchmark` — Physics Benchmark
+## `lpl-benchmark` — Physics Benchmark
 
-**Source**: `apps/benchmark/benchmark.cpp` (~438 lines)  
-**Build**: `make benchmark`
+**Source**: `apps/benchmark/main.cpp`
+**Build**: `xmake build lpl-benchmark`
 
-Pure CPU benchmark with 10,000 entities in a single chunk, 100 frames. Measures:
+CPU benchmark suite. Measures:
 - Frame time min/avg/max
 - Number of inter-chunk migrations
 - Number of chunks created
 - EntityRegistry lookup time
 
-**Compilation**: `-O3 -march=native` for representative results.
-
 **Usage**:
 ```sh
-make benchmark && ./benchmark [numEntities] [numFrames]
+xmake build lpl-benchmark
+xmake run lpl-benchmark
 ```
 
 ---
 
-## `visual` — 3D Desktop Client (OpenGL)
+## `lpl-client` — Desktop Client (Vulkan)
 
-**Source**: `apps/client/visual.cpp` (~668 lines)  
-**Build**: `make visual` (or `make client`)  
-**Dependencies**: GLFW, GLEW, GLM, OpenGL 2.1
+**Source**: `apps/client/main.cpp`
+**Build**: `xmake build lpl-client`
+**Dependencies**: Vulkan SDK, ImGui (auto-fetched via xmake)
 
-Client 3D desktop utilisant le `Core` engine :
+Client desktop utilisant le `Core` engine + Vulkan renderer :
 - Crée `Core` → `initClientNetwork(serverIp, serverPort)` (envoie `MSG_CONNECT`)
-- Init BCI via `BciSourceFactory` (serial/synthetic/lsl/csv avec fallback)
-- Enregistre 11 systèmes ECS :
+- Init BCI via source factory (serial/synthetic/lsl/csv avec fallback)
+- Enregistre les systèmes ECS :
   - **PreSwap** : `NetworkReceive` → `Welcome` → `StateReconciliation` → `BCI` → `LocalInput` → `Spawn` → `Movement` → `Physics` → `InputSend`
   - **PostSwap** : `Camera` → `Render`
 - `core.runVariableDt()` — boucle avec delta time variable
-- Client-side prediction via `InputManager::computeMovementVelocity()` (formule identique au serveur)
-- Réconciliation d'état : `StateReconciliationSystem` crée/met à jour les entités distantes
-- Rendu : cubes colorés (HSL basé sur entityId), grille de chunks, HUD (connexion + entity count)
-- Caméra 3e personne avec suivi de l'entité locale
+- Client-side prediction via `InputManager::computeMovementVelocity()`
+- Rendu Vulkan avec ImGui overlay
 
 ### Controls
 
@@ -70,43 +67,11 @@ Client 3D desktop utilisant le `Core` engine :
 | Arrow keys | Camera rotation |
 | Escape | Quit |
 
-### BCI Arguments
-
+**Usage**:
 ```sh
-./visual [serverIp] [port] --bci-mode synthetic --calib-duration 30
-./visual 192.168.1.10 --bci-mode serial
-./visual --bci-mode csv --csv-file data.csv
+xmake build lpl-client
+xmake run lpl-client
 ```
-
----
-
-## `android` — Android Client (OpenGL ES 2.0)
-
-**Source**: `apps/client/visual_android.cpp`  
-**Build**: `make android` (requires `ANDROID_NDK_HOME`)  
-**Dependencies**: Android NDK, EGL, GLES2, `android_native_app_glue`
-
-Client mobile Android utilisant le `Core` engine (identique en architecture au client desktop) :
-- Crée `Core` → `initClientNetwork(serverIp, 7777)`
-- Enregistre 9 systèmes ECS :
-  - **PreSwap** : `NetworkReceive` → `Welcome` → `StateReconciliation` → `TouchInput` → `Movement` → `Physics` → `InputSend`
-  - **PostSwap** : `Camera` → `Render` (OpenGL ES 2.0)
-- Rendu GLES2 avec shaders programmables (cubes colorés, sol)
-- Input tactile : touch → InputManager (WASD virtuel basé sur position du toucher)
-- Compilé avec `-DLPL_USE_SOCKET -D__ANDROID__` (socket UDP uniquement)
-- Output : `liblpl_visual.so` (shared library chargée par NativeActivity)
-
-### Build & Deploy
-
-```sh
-export ANDROID_NDK_HOME=/path/to/ndk
-make android
-# Deploy via build_apk.sh ou adb push
-```
-
-### Connection
-
-Le client Android se connecte au serveur via WiFi (même réseau LAN). Configurer l'IP du serveur dans le code ou via un argument de démarrage.
 
 ---
 

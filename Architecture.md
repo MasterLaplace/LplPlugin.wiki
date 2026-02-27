@@ -4,26 +4,54 @@
 
 ```
 LplPlugin/
-├── shared/          ← lpl_protocol.h + Math.hpp  (shared by all plugins)
-├── kernel/          ← lpl_kmod.c                  (produces lpl_kmod.ko)
-├── engine/          ← Core, ECS, SystemScheduler, Network, etc. (header-only library)
-│   ├── Core.hpp              ← Point d'entrée unifié (composition)
-│   ├── SystemScheduler.hpp   ← Ordonnanceur DAG (PreSwap / PostSwap)
-│   ├── Systems.hpp           ← Systèmes ECS réutilisables
-│   ├── InputManager.hpp      ← État inputs par entité (clavier, axes, neural)
-│   ├── PacketQueue.hpp       ← Queues typées pour dispatch réseau
-│   ├── SessionManager.hpp    ← Gestion sessions serveur
-│   ├── Network.hpp           ← Transport UDP (driver kernel / socket fallback)
-│   ├── WorldPartition.hpp    ← Orchestrateur de chunks + double buffer
-│   ├── Partition.hpp          ← Chunk ECS SoA + physique
-│   └── ...                    ← FlatAtomicsHashMap, Morton, ThreadPool, etc.
-├── bci/
-│   ├── include/     ← OpenBCIDriver, SignalMetrics, RiemannianGeometry, NeuralMetrics
-│   └── tests/       ← 24 unit tests (test_metrics, test_riemannian)
-└── apps/
-    ├── server/      ← authoritative server (Core + Systems)
-    ├── benchmark/   ← CPU benchmark (engine only)
-    └── client/      ← 3D OpenGL desktop + Android ES 2.0 (Core + Systems + BCI)
+├── xmake.lua             ← Root orchestrator
+├── core/                 ← lpl-core: Platform types, assertions
+├── math/                 ← lpl-math: Vec3, Quat, Fixed32, CORDIC
+├── memory/               ← lpl-memory: PinnedAllocator, pools
+├── container/            ← lpl-container: FlatAtomicsHashMap, Morton
+├── concurrency/          ← lpl-concurrency: ThreadPool, SpinLock
+├── ecs/                  ← lpl-ecs: EntityRegistry, Partition (SoA chunks)
+├── physics/              ← lpl-physics: WorldPartition, collision, octree
+├── net/                  ← lpl-net: UDP transport, protocol, PacketQueue
+├── gpu/                  ← lpl-gpu: CUDA lifecycle, physics kernels
+├── input/                ← lpl-input: InputManager (keys, axes, neural)
+├── render/               ← lpl-render: Vulkan pipeline, ImGui
+├── audio/                ← lpl-audio: Spatial audio (stub)
+├── haptic/               ← lpl-haptic: Haptic/vestibular (stub)
+├── bci/                  ← lpl-bci: OpenBCI, FFT, DSP, metrics
+├── serial/               ← lpl-serial: Serial port abstraction
+├── engine/               ← lpl-engine: Facade aggregating all modules
+├── kernel/               ← lpl_kmod.c (Netfilter + ring buffers)
+├── apps/                 ← lpl-server, lpl-client, lpl-benchmark
+└── _legacy/              ← Previous-generation prototype (reference)
+```
+
+---
+
+## Dependency Graph
+
+```
+lpl-engine (facade)
+├── lpl-core
+├── lpl-math         → lpl-core
+├── lpl-memory       → lpl-core
+├── lpl-container    → lpl-core, lpl-math
+├── lpl-concurrency  → lpl-core
+├── lpl-ecs          → lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency
+├── lpl-physics      → lpl-ecs, lpl-math, lpl-container
+├── lpl-net          → lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency, lpl-ecs
+├── lpl-gpu          → lpl-core, lpl-math
+├── lpl-input        → lpl-core, lpl-math
+├── lpl-render       → lpl-core, lpl-math, lpl-memory  (+ Vulkan SDK, ImGui)
+├── lpl-audio        → lpl-core
+├── lpl-haptic       → lpl-core
+├── lpl-bci          → lpl-core, lpl-math, lpl-input
+└── lpl-serial       → lpl-core
+
+Apps:
+├── lpl-server       → lpl-engine
+├── lpl-client       → lpl-engine
+└── lpl-benchmark    → lpl-core..lpl-physics (subset)
 ```
 
 ---
@@ -33,11 +61,9 @@ LplPlugin/
 ```
 [OpenBCI Cyton — 8 ch / 250 Hz]
     ↓  USB serial — 33-byte packets
-OpenBCIDriver::worker_loop() → BciRingBuffer (lock-free)
+bci/src/source/ → OpenBCIDriver → BciRingBuffer (lock-free)
     ↓
-OpenBCIDriver::update() — parse data[2 + ch×3] for ch 0..7
-    ↓
-FFT per channel (Hann window, 256 pts) → PSD[8][128 bins]
+bci/src/dsp/ — FFT per channel (Hann window, 256 pts) → PSD[8][128 bins]
     ↓
 ┌─────────────────────────────────────────────────────┐
 │  SignalMetrics::schumacher()  →  R(t) 40-70 Hz      │  muscle tension
@@ -47,14 +73,14 @@ FFT per channel (Hann window, 256 pts) → PSD[8][128 bins]
     ↓
 NeuralMetrics::from_state() → { muscle_tension, stability, concentration }
     ↓
-ECS ComponentID::NEURAL → SystemScheduler → WorldPartition adaptation
+input/ InputManager → ECS ComponentID::NEURAL → SystemScheduler → WorldPartition
 ```
 
 ---
 
 ## Core — Composition Architecture
 
-Depuis le refactoring, `Core.hpp` est le **point d'entrée unique** du moteur. Il possède par composition tous les sous-systèmes et fournit la boucle principale.
+The `engine/` module provides the top-level `Core` class. It is the **single entry point** and owns all sub-systems by composition.
 
 ```
 ┌─────────────────── Core ───────────────────────┐
@@ -88,7 +114,7 @@ Chaque frame suit le pipeline **PreSwap → swapBuffers → PostSwap** :
    ├─ InputProcessing  : InputEvent → InputManager                   (serveur)
    ├─ Welcome          : WelcomeEvent → myEntityId                   (client)
    ├─ StateReconciliation : StateUpdateEvent → monde local           (client)
-   ├─ BCI / LocalInput  : source BCI + GLFW → InputManager          (client)
+   ├─ BCI / LocalInput  : source BCI + input → InputManager          (client)
    ├─ Movement         : InputManager → vélocité (partagé srv/cli)
    └─ Physics          : world.step(dt)
 
@@ -97,7 +123,7 @@ Chaque frame suit le pipeline **PreSwap → swapBuffers → PostSwap** :
 3. PostSwap Systems (lecture du read buffer stable)
    ├─ Broadcast        : sérialise + envoie MSG_STATE                (serveur)
    ├─ Camera           : suivi de l'entité locale                    (client)
-   └─ Render           : dessin OpenGL / GLES                        (client)
+   └─ Render           : Vulkan draw                                 (client)
 ```
 
 ---
@@ -109,17 +135,17 @@ Chaque frame suit le pipeline **PreSwap → swapBuffers → PostSwap** :
 │                                             │
 UDP Packet (port 7777)
     ↓
-Netfilter Hook (lpl_kmod.c — NF_INET_PRE_ROUTING)
+Netfilter Hook (kernel/lpl_kmod.c — NF_INET_PRE_ROUTING)
     ↓
 RxRingBuffer (mmap'd LplSharedMemory, atomic head/tail)
     ↓
-Network::network_consume_packets() → dispatch to PacketQueue (typed events)
+net/ Network::network_consume_packets() → dispatch to PacketQueue (typed events)
     ↓
 Systems ECS (drain queues) → mutate WorldPartition (write buffer)
     ↓
-WorldPartition::step()
-    ├─ GPU path: cudaHostGetDevicePointer → kernel_physics_tick (CUDA)
-    └─ CPU path: Partition::physicsTick (fallback without nvcc)
+physics/ WorldPartition::step()
+    ├─ GPU path: CUDA kernel (PhysicsKernel.cu)
+    └─ CPU path: physicsTick (current)
     ↓
 Inter-chunk migration (backward iteration + swap-and-pop, both buffers)
     ↓
@@ -138,7 +164,7 @@ lpl_tx_worker (kernel thread) → kernel_sendmsg() → UDP to clients
 
 ## Chunk Memory Layout
 
-Each chunk (255×∞×255 units) is a self-contained `Partition`:
+Each chunk (1000×∞×1000 units) is a self-contained `Partition` in `ecs/`:
 
 ```
 ┌─────────────────────────────────────────────────┐
@@ -158,7 +184,7 @@ Each chunk (255×∞×255 units) is a self-contained `Partition`:
 │  └─ neuralControls  : NeuralControl[]           │
 ├─────────────────────────────────────────────────┤
 │  METADATA                                       │
-│  ├─ _idToLocal      : unordered_map (O(1))      │
+│  ├─ _idToLocal      : adaptive sparse set (O(1))│
 │  ├─ _bound          : BoundaryBox               │
 │  ├─ _locker         : SpinLock                  │
 │  └─ _octree         : FlatDynamicOctree         │
@@ -171,7 +197,7 @@ Each chunk (255×∞×255 units) is a self-contained `Partition`:
 
 Double buffering enables **concurrent lock-free reads** (reader↔writer):
 
-- **Writers** (GPU physics, network) write to `buf[writeIdx]`
+- **Writers** (physics, network) write to `buf[writeIdx]`
 - **Readers** (rendering, broadcast) read from `buf[writeIdx ^ 1]` (stable snapshot)
 - `swapBuffers()` copies the write buffer to the read buffer then toggles `writeIdx`
 - The `SpinLock` only protects **structural mutations** (writer↔writer): `addEntity`, `removeEntityById`, `physicsTick` that modify vector sizes
@@ -182,140 +208,24 @@ Double buffering enables **concurrent lock-free reads** (reader↔writer):
 
 ```
 ┌──────────────────┐         UDP 7777          ┌────────────────────────┐
-│   3D Client      │ ────── MSG_CONNECT ─────→ │   Server (Core)        │
-│   (Core)         │ ───── MSG_INPUTS ───────→ │                        │
-│                  │ ←───── MSG_WELCOME ────── │  ┌─ Network            │
-│  PreSwap:        │ ←───── MSG_STATE ──────── │  ├─ PacketQueue        │
-│  ├ NetworkRecv   │                           │  ├─ SessionManager     │
-│  ├ Welcome       │      /dev/lpl_driver      │  ├─ InputManager       │
-│  ├ StateRecon    │ ──── (mmap shared mem) ── │  └─ SystemScheduler    │
-│  ├ BCI+LocalInput│                           │                        │
-│  ├ Movement      │  PreSwap:                 │  PreSwap:              │
-│  └ Physics       │  └ InputSend → MSG_INPUTS │  ├ NetworkRecv         │
-│                  │                           │  ├ Session             │
-│  PostSwap:       │                           │  ├ InputProcessing     │
-│  ├ Camera        │                           │  ├ Movement            │
-│  └ Render        │                           │  └ Physics             │
-│                  │                           │                        │
+│   Client         │ ────── MSG_CONNECT ─────→ │   Server (Core)        │
+│   (lpl-client)   │ ───── MSG_INPUTS ───────→ │                        │
+│                  │ ←───── MSG_WELCOME ────── │  ┌─ net/               │
+│  PreSwap:        │ ←───── MSG_STATE ──────── │  ├─ input/             │
+│  ├ NetworkRecv   │                           │  ├─ ecs/               │
+│  ├ Welcome       │      /dev/lpl0      │  └─ engine/            │
+│  ├ StateRecon    │ ──── (mmap shared mem) ── │                        │
+│  ├ BCI+LocalInput│                           │  PreSwap:              │
+│  ├ Movement      │                           │  ├ NetworkRecv         │
+│  └ Physics       │                           │  ├ Session             │
+│                  │                           │  ├ InputProcessing     │
+│  PostSwap:       │                           │  ├ Movement            │
+│  ├ Camera        │                           │  └ Physics             │
+│  └ Render (Vk)   │                           │                        │
 │                  │                           │  PostSwap:             │
 │                  │                           │  ├ Broadcast           │
 │                  │                           │  └ ServerMonitor       │
 └──────────────────┘                           └────────────────────────┘
-```
-
-## Client-Side Sequence Diagram (Mermaid)
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant HMD as Casque VR (client)
-    participant BCIHW as OpenBCI Cyton (8ch/250Hz)
-    participant BCID as OpenBCIDriver
-    participant BCM as SignalMetrics + Riemannian + NeuralMetrics
-    participant IM as InputManager
-    participant PQ as PacketQueue
-    participant NC as Network (client)
-    participant UDP as UDP Socket (client)
-    participant REM as Server endpoint :7777
-
-    rect rgb(245, 250, 255)
-    note over BCIHW,BCM: BCI System (PreSwap) — acquisition locale
-    loop Every ~4 ms (250 Hz)
-        BCIHW->>BCID: 33-byte serial frame (EEG brut)
-        BCID->>BCID: parse data[2 + ch×3], ch=0..7
-    end
-    loop Every frame (BCISystem)
-        BCID->>BCM: PSD[8][128] (FFT 256, Hann)
-        BCM->>BCM: calcule R(t), δ_R, D_M
-        BCM-->>IM: setNeural(entityId, alpha, beta, conc, blink)
-    end
-    end
-
-    rect rgb(240, 255, 240)
-    note over HMD,IM: LocalInput System (PreSwap) — GLFW/Touch → InputManager
-    HMD->>IM: setKeyState(entityId, W/A/S/D, pressed)
-    end
-
-    rect rgb(245, 255, 245)
-    note over IM,REM: InputSend System (PreSwap) — sérialise et envoie
-    IM->>NC: send_inputs(entityId, keys, axes, neural)
-    NC->>UDP: serialize MSG_INPUTS packet
-    UDP->>REM: UDP datagram to :7777
-    end
-
-    rect rgb(255, 255, 240)
-    note over REM,HMD: NetworkReceive + StateReconciliation (PreSwap)
-    REM-->>UDP: UDP MSG_STATE
-    UDP-->>NC: datagram bytes
-    NC->>PQ: dispatch → StateUpdateEvent
-    PQ->>HMD: StateReconciliation → create/update entities
-    end
-
-    rect rgb(255, 248, 245)
-    note over HMD,HMD: Movement + Physics (PreSwap) — client-side prediction
-    IM->>HMD: computeMovementVelocity() → set velocity
-    HMD->>HMD: world.step(dt)
-    end
-
-    rect rgb(248, 248, 255)
-    note over HMD,HMD: PostSwap — Camera + Render (read buffer stable)
-    HMD->>HMD: swapBuffers()
-    HMD->>HMD: Camera follow + Render (OpenGL/GLES)
-    end
-```
-
-## Server-Side Sequence Diagram (Mermaid)
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant INET as NIC/UDP ingress (:7777)
-    participant KMOD as kernel lpl_kmod (Netfilter)
-    participant SHM as RX/TX Rings (LplSharedMemory)
-    participant DEV as /dev/lpl_driver (mmap + ioctl)
-    participant NK as Network (transport)
-    participant PQ as PacketQueue (typed events)
-    participant SM as SessionManager
-    participant IM as InputManager
-    participant ECS as SystemScheduler + WorldPartition
-    participant PHY as Physics (CUDA/CPU)
-    participant KTX as kernel TX worker
-    participant OUT as NIC/UDP egress
-
-    rect rgb(245, 255, 245)
-    note over INET,IM: PreSwap — NetworkReceive + Session + InputProcessing
-    INET->>KMOD: UDP datagram (MSG_CONNECT / MSG_INPUTS)
-    KMOD->>SHM: enqueue RxPacket (RX ring head++)
-    NK->>DEV: mmap RX read
-    NK->>PQ: dispatch → ConnectEvent / InputEvent
-    PQ->>SM: Session system: handleConnections()
-    SM->>ECS: addEntity(player) + send MSG_WELCOME
-    PQ->>IM: InputProcessing: setKeyState / setNeural
-    end
-
-    rect rgb(255, 248, 245)
-    note over IM,PHY: PreSwap — Movement + Physics
-    IM->>ECS: MovementSystem: computeMovementVelocity() → setVelocity
-    ECS->>PHY: physicsTick(writeIdx)
-    alt CUDA available
-        PHY-->>ECS: GPU update
-    else CPU fallback
-        PHY-->>ECS: CPU update
-    end
-    ECS->>ECS: migration inter-chunk
-    ECS->>ECS: swapBuffers() write→read
-    end
-
-    rect rgb(255, 255, 240)
-    note over SM,OUT: PostSwap — Broadcast
-    SM->>SM: broadcast_state(readIdx)
-    SM->>SHM: enqueue TxPacket (TX ring)
-    SM->>DEV: ioctl(LPL_IOC_KICK_TX)
-    DEV->>KTX: wake TX thread
-    KTX->>SHM: dequeue TX packets
-    KTX->>OUT: kernel_sendmsg() UDP clients
-    end
-
 ```
 
 ### Protocol Messages

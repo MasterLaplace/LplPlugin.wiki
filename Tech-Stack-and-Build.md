@@ -4,57 +4,119 @@
 
 | Language / Tool | Usage |
 |-----------------|-------|
-| **C** | Linux kernel module (`lpl_kmod.c`), network protocol (`lpl_protocol.h`) |
-| **C++20** | Full engine (ECS, WorldPartition, userspace network, scheduler) |
-| **CUDA** | GPU physics kernels (`PhysicsGPU.cu`), pinned memory |
-| **OpenGL 2.1** | Debug 3D client (`visual.cpp`) via GLFW + GLEW |
-| **Make** | Unified build system (kernel + engine + demos) |
+| **C++23** | Full engine — all 16 modules (`-fno-rtti`, `-fno-exceptions`) |
+| **C17** | Linux kernel module (`lpl_kmod.c`), network protocol |
+| **Vulkan** | Rendering pipeline (ported from VkWrapper), ImGui integration |
+| **CUDA** | GPU physics kernels (legacy — port pending) |
+| **xmake** | Build system — orchestrates all modules as static libraries |
 
 ## Prerequisites
 
-- Linux with kernel headers (for the kernel module)
-- GCC 12+ (C++20 support)
-- NVIDIA CUDA Toolkit (optional — automatic CPU fallback)
-- GLFW + GLEW + OpenGL (only for `visual` client)
+- **Linux** with kernel headers (for the kernel module)
+- **[xmake](https://xmake.io)** ≥ 2.9.0
+- **GCC 13+** or **Clang 17+** (C++23 support)
+- **Vulkan SDK** (vulkan-headers, vulkan-loader, vulkan-hpp)
+- **ImGui** (auto-fetched by xmake with GLFW + Vulkan backends)
+- NVIDIA CUDA Toolkit *(optional — automatic CPU fallback)*
 
 ## Repository Layout
 
 ```
 LplPlugin/
-├── Makefile              ← orchestrator (exports CC/CXX/NVCC to sub-Makefiles)
-├── shared/               ← lpl_protocol.h, Math.hpp
-├── kernel/               ← lpl_kmod.c + Makefile
-├── engine/               ← all ECS/physics headers + PhysicsGPU.cu
-├── bci/
-│   ├── include/          ← OpenBCIDriver.hpp, SignalMetrics.hpp,
-│   │                        RiemannianGeometry.hpp, NeuralMetrics.hpp
-│   ├── tests/            ← test_metrics.cpp, test_riemannian.cpp
-│   └── Makefile
-└── apps/
-    ├── server/           ← main.cpp  (-I../../shared -I../../engine -I../../bci/include)
-    ├── benchmark/        ← benchmark.cpp  (-I../../shared -I../../engine)
-    └── client/           ← visual.cpp  (-I../../shared -I../../engine -I../../bci/include)
+├── xmake.lua             ← Root orchestrator (project settings, module includes)
+├── core/                 ← Platform abstraction, types, assertions
+│   ├── include/lpl/core/ ← Public headers
+│   ├── src/              ← Implementation
+│   └── xmake.lua         ← Module build config (lpl-core)
+├── math/                 ← Vec3, Quat, Fixed32, CORDIC, BoundaryBox
+├── memory/               ← PinnedAllocator, pool allocators
+├── container/            ← FlatAtomicsHashMap, Morton encoding
+├── concurrency/          ← ThreadPool, SpinLock
+├── ecs/                  ← EntityRegistry, Partition (SoA chunks)
+├── physics/              ← WorldPartition, collision, octree
+├── net/                  ← UDP transport (kernel / socket), protocol
+├── gpu/                  ← CUDA lifecycle, physics kernels (stubs)
+├── input/                ← InputManager (keys, axes, neural)
+├── render/               ← Vulkan pipeline, ImGui
+├── audio/                ← Spatial audio (stub)
+├── haptic/               ← Haptic feedback (stub)
+├── bci/                  ← OpenBCI driver, FFT, SignalMetrics, Riemannian
+│   ├── include/lpl/bci/
+│   ├── src/
+│   └── tests/
+├── serial/               ← Serial port abstraction
+├── engine/               ← Top-level facade (depends on ALL modules)
+├── kernel/               ← Linux kernel module (lpl_kmod.c)
+├── apps/                 ← Executables
+│   ├── server/           ← lpl-server (headless, authoritative)
+│   ├── client/           ← lpl-client (Vulkan desktop)
+│   └── benchmark/        ← lpl-benchmark (CPU benchmark suite)
+└── _legacy/              ← Previous-generation prototype (reference)
+    ├── apps/
+    ├── engine/
+    ├── kernel/
+    ├── plugins/
+    ├── shared/
+    ├── Makefile
+    └── README.md
 ```
 
-All path resolution is handled via `-I` flags in sub-Makefiles — **no `#include` path changes** were needed when restructuring.
+Each module follows the pattern: `<module>/include/lpl/<module>/` for public headers, `<module>/src/` for implementations, with `.inl` files for inline function bodies.
 
 ## Build Targets
 
+
 | Target | Command | Description |
 |--------|---------|-------------|
-| `all` | `make` | Build `driver` + `server` |
-| `driver` | `make driver` | Kernel module `lpl_kmod.ko` (built in `/tmp/lpl_kernel_build`) |
-| `server` | `make server` | Authoritative server — CUDA if available, g++ fallback |
-| `benchmark` | `make benchmark` | CPU benchmark — 10k entities, 100 frames, `-O3 -march=native` |
-| `visual` | `make visual` | 3D OpenGL client (requires `-lglfw -lGLEW -lGL`) |
-| `test` | `make -C bci test` | BCI unit tests — 24 tests (SignalMetrics + RiemannianGeometry) |
-| `install` | `make install` | `insmod lpl_kmod.ko` + `chmod 666 /dev/lpl_driver` |
-| `uninstall` | `make uninstall` | `rmmod lpl_kmod` |
-| `run` | `make run` | Launch `./server` |
-| `clean` | `make clean` | Remove all build artifacts |
-| `logs` | `make logs` | `dmesg | tail -20` |
+| **All** | `xmake build -j$(nproc)` | Build all 16 modules + 3 executables |
+| **Server** | `xmake build lpl-server` | Headless authoritative server |
+| **Client** | `xmake build lpl-client` | Vulkan desktop client |
+| **Benchmark** | `xmake build lpl-benchmark` | CPU benchmark (ECS, physics, containers) |
+| **Clean** | `xmake clean` | Remove all build artifacts |
+| **Reconfigure** | `xmake f -c` | Clean configuration and cache |
 
-**Compilation flags**: `-O3 -std=c++20 -Wall -pthread` (g++) or via nvcc with `-Xcompiler`.
+### Build Modes
+
+```bash
+xmake f -m debug      # Debug symbols, no optimization, LPL_DEBUG
+xmake f -m release    # -O fastest, stripped, NDEBUG
+xmake f -m profile    # Debug symbols + -O fastest, LPL_PROFILE
+```
+
+### Build Options
+
+| Option | Description |
+|--------|-------------|
+| `--renderer=y/n` | Enable/disable Vulkan renderer (useful for headless server) |
+| `--cuda=y/n` | Enable/disable CUDA GPU physics kernels |
+
+### Kernel Module Targets
+
+```bash
+xmake kmod-build      # Build the lpl_kmod.ko module
+xmake kmod-install    # Load the module (insmod) and set /dev/lpl0 permissions
+xmake kmod-uninstall  # Unload the module (rmmod)
+xmake kmod-logs       # Show recent kernel logs
+xmake kmod-clean      # Clean kernel build artifacts
+```
+
+### Running
+
+```bash
+xmake run lpl-server
+xmake run lpl-client
+xmake run lpl-benchmark
+```
+
+## Compiler Flags
+
+| Flag | Rationale |
+|------|-----------|
+| `-fno-rtti` | No runtime type information — smaller binary, faster dispatch |
+| `-fno-exceptions` | No C++ exceptions — deterministic control flow, zero overhead |
+| `VULKAN_HPP_NO_EXCEPTIONS` | Vulkan C++ bindings without exceptions |
+| `-std=c++23` | Concepts, `std::expected`, `consteval`, structured bindings |
+| `-Werror -Wall -Wextra` | Zero-tolerance for warnings |
 
 ---
 

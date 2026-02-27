@@ -39,10 +39,19 @@
 ## Networking
 
 - **Unify server and client networking**: a single `Network` class eliminates code duplication and protocol drift
-- **Header-only = simpler builds**: removing the separate `.cpp/.o` eliminates link order issues and Makefile complexity
+- **Header-only = simpler builds**: removing the separate `.cpp/.o` eliminates link order issues
 - **Socket fallback is essential**: developing/testing without the kernel module (WSL, CI) greatly speeds up iteration
 - **Batch TX via kernel thread**: one `ioctl` wake for N outbound packets is far cheaper than N `sendto()` syscalls
-- **Identify clients by src_ip/src_port in RxPacket**: the kernel module can extract sender info from the IP header, eliminating the need for client self-identification in the protocol
+- **Identify clients by src_ip/src_port in RxPacket**: the kernel module can extract sender info from the IP header
+
+---
+
+## Modularization
+
+- **Flat module architecture scales**: 16 independent `lpl-<name>` libraries with explicit deps is cleaner than one monolithic `engine/`
+- **xmake > Make for C++ projects**: native dependency resolution, package management, and build modes eliminate Makefile complexity
+- **Move legacy, don't delete**: `_legacy/` preserves reference implementations and git history for feature parity verification
+- **Code quality requires consistency**: Doxygen style (`/**@`), `.inl` files, guard clauses — must be enforced from the start, not retrofitted
 
 ---
 

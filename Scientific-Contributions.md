@@ -55,7 +55,7 @@ Detects outlier feature vectors $x_t$ relative to a calibrated class centroid $\
 3. **Zero-Copy Pipeline NIC→GPU**: Linux kernel module + Pinned Memory + GPUDirect (future)
 4. **Biometric-Driven World Adaptation**: adaptive server modifies physics and rendering based on real-time $R(t)$ and $\delta_R$
 5. **Per-chunk ECS with double buffering**: original architecture combining SoA, PinnedAllocator, and atomic swap
-6. **Jacobi decomposition without external deps**: SPD matrix operations (sqrt, inv, geodesic distance) fully implemented in C++20, header-only, test-verified
+6. **Jacobi decomposition without external deps**: SPD matrix operations (sqrt, inv, geodesic distance) fully implemented in C++23, header-only, test-verified
 
 ---
 

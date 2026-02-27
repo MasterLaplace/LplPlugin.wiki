@@ -12,21 +12,27 @@ The project investigates three fundamental research axes:
 
 ## Scientific Context
 
-Current game engines (Unity, Unreal) introduce dozens of abstraction layers, each adding latency. For immersive neuro-VR, where the sensorimotor loop must be < 20ms end-to-end, this is unacceptable. LplPlugin eliminates unnecessary abstractions by starting from the Linux kernel (custom kernel module for UDP zero-copy) all the way to the GPU (CUDA physics), providing a transparent, measurable, and benchmarkable pipeline.
+Current game engines (Unity, Unreal) introduce dozens of abstraction layers, each adding latency. For immersive neuro-VR, where the sensorimotor loop must be < 20ms end-to-end, this is unacceptable. LplPlugin eliminates unnecessary abstractions by starting from the Linux kernel (custom kernel module for UDP zero-copy) all the way to the GPU (Vulkan rendering + CUDA physics), providing a transparent, measurable, and benchmarkable pipeline.
 
-The BCI integration (via the `plugins/bci` module) implements neurofeedback metrics derived from the state of the art:
+The BCI integration (via the `bci/` module) implements neurofeedback metrics derived from the state of the art:
 - **EEG Signal Stability** (Sollfrank et al., 2016) — Riemannian geometry-based distance metrics for classifier confidence assessment.
 - **Muscular Relaxation State** (Schumacher et al., 2015) — High-frequency spectral analysis (40-70 Hz) for EMG artifact detection.
 
 These metrics are designed to be compatible with the **OpenViBE** ecosystem and the **SEAMLESS** research team's paradigms at Inria.
 
-## Plugin Architecture
+## Module Architecture
 
-The engine follows a strict **core + plugins** architecture:
-- **Core** (`engine/`, `shared/`, `kernel/`): Deterministic, tick-based simulation engine. No BCI dependencies. Pure C++20 + CUDA.
-- **Plugins** (`plugins/`): Experimental modules that attach to the core engine. Each plugin is an independent research vector.
-  - `plugins/bci/` — EEG/EMG signal processing, Riemannian geometry, neurofeedback metrics.
-  - *(Future)* `plugins/haptics/` — Tactile and vestibular feedback integration.
+The engine follows a strict **flat modular architecture** — 16 independent static libraries orchestrated by xmake:
+
+- **Foundation** (`core/`, `math/`, `memory/`): Platform types, fixed-point math, allocators. No engine dependencies. Pure C++23.
+- **Data Structures** (`container/`, `concurrency/`): Lock-free hash maps, Morton encoding, thread pools, spin locks.
+- **Simulation** (`ecs/`, `physics/`, `gpu/`): Entity Component System, world partitioning, collision, CUDA kernels.
+- **I/O** (`net/`, `input/`, `serial/`): Network transport, input management, serial port abstraction.
+- **Presentation** (`render/`, `audio/`, `haptic/`): Vulkan pipeline, spatial audio, haptic feedback (stubs).
+- **BCI** (`bci/`): OpenBCI driver, signal processing, Riemannian geometry, neural metrics.
+- **Facade** (`engine/`): Top-level composition of all modules, providing the game loop.
+- **Kernel** (`kernel/`): Linux kernel module for zero-copy network I/O.
+- **Legacy** (`_legacy/`): Previous-generation prototype preserved for reference and feature parity verification.
 
 ### Predecessor: Flakkari
 

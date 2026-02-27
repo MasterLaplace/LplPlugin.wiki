@@ -292,4 +292,65 @@ BRUTE_FORCE_THRESHOLD       = 32         // = octree leafCapacity
 
 ---
 
+## 6.18 Flat Module Architecture vs Monolithic `engine/`
+
+**Choice**: Decompose the monolithic `engine/` + `shared/` + `plugins/` into **16 independent root-level modules**, each with its own `xmake.lua`, `include/lpl/<name>/`, and `src/`.
+
+**Reasons**:
+- Monolithic `engine/` grew to 19+ header files with tangled dependencies → build times and comprehension suffered
+- Flat modules enforce explicit dependency declarations (each `xmake.lua` lists only what it needs)
+- Independent compilation: changing `lpl-math` doesn't recompile `lpl-net` if the interface is stable
+- SOLID alignment: each module has a single responsibility (container, concurrency, ecs, physics, etc.)
+- Facilitates future selective deployment (server needs `lpl-net` + `lpl-ecs`, not `lpl-render` + `lpl-bci`)
+
+**Migration strategy**: Move all legacy code to `_legacy/` (preserving git history), then rebuild each module from scratch applying SOLID, Doxygen, and `.inl` conventions.
+
+---
+
+## 6.19 xmake over Make
+
+**Choice**: Replace the legacy `Makefile` with **xmake** as the sole build system.
+
+**Reasons**:
+- Make required manual `-I` flag management for each module → error-prone at 16 modules
+- xmake handles dependency resolution between targets natively (`add_deps`)
+- Built-in package management (`add_requires`) for Vulkan SDK, ImGui, etc.
+- Cross-compilation support (Android NDK) without custom toolchain files
+- Build modes (`debug`, `release`, `profile`) with one command
+- Lua scripting for custom targets (future: kernel module install)
+
+**Trade-off**: Lost `make install`/`make uninstall` for kernel module (regression #3). Custom xmake targets planned.
+
+---
+
+## 6.20 C++23 with `-fno-rtti` and `-fno-exceptions`
+
+**Choice**: Upgrade from C++20 to **C++23** with RTTI and exceptions disabled globally.
+
+**Reasons**:
+- `-fno-rtti`: eliminates vtable overhead and `typeid` — aligns with data-oriented design (no virtual dispatch in hot paths)
+- `-fno-exceptions`: guarantees deterministic control flow — no hidden `try`/`catch` paths, smaller binary, better inlining
+- `VULKAN_HPP_NO_EXCEPTIONS`: Vulkan C++ bindings return `vk::Result` instead of throwing
+- C++23 features used: `std::expected` (replaces exceptions for error handling), `consteval`, improved `constexpr`, structured bindings
+- `-Werror -Wall -Wextra`: zero-tolerance for warnings enforces code quality
+
+---
+
+## 6.21 VkWrapper Integration (Vulkan Renderer)
+
+**Choice**: Port the personal [VkWrapper](https://github.com/EngineSquared/VkWrapper.git) project into the `render/` module instead of continuing with OpenGL 2.1.
+
+**Reasons**:
+- OpenGL 2.1 was a debug placeholder — no shader pipeline, no compute, no modern GPU features
+- VkWrapper already had a working Vulkan pipeline (device, swapchain, graphics pipeline) following vulkan-tutorial.com
+- Vulkan provides compute shaders as a future CUDA alternative (portability)
+- ImGui integration (GLFW + Vulkan backend) for debug overlays
+
+**Adaptations**:
+- Removed all EngineSquared dependencies (entt, spdlog) — replaced by `lpl-core` and `lpl-ecs`
+- Removed EngineSquared plugin/system abstractions — adapted to `lpl-engine` SystemScheduler
+- Internal headers (`src/vk/`) kept private to the render module
+
+---
+
 ← [[Modules]] | **Next**: [[Performance Results|Performance-Results]] →

@@ -18,6 +18,7 @@ This page collects forward-looking ideas and research directions that may be exp
 - Cloth, fluid, and soft-body collisions
 - High-performance collision engine: SIMD, GPU BVH/Octree
 - GPU broad-phase → selective narrow-phase (GJK, SAT)
+- **CUDA physics port**: Bring back `PhysicsGPU.cu` from `_legacy/` into `gpu/` module
 
 ---
 
@@ -28,7 +29,7 @@ This page collects forward-looking ideas and research directions that may be exp
 - **Delta compression**: send only modified components
 - **Predictive netcode**: mask latency up to 200ms+
 - **Advanced reconciliation**: Hermite splines instead of simple lerp
-- **`NetState` component**: `last_tick` + freshness state per network entity (proposed but not yet implemented)
+- **`NetState` component**: `last_tick` + freshness state per network entity
 
 ---
 
@@ -36,11 +37,10 @@ This page collects forward-looking ideas and research directions that may be exp
 
 - **CUDA Shared Memory** to reduce internal kernel latency
 - **Optimized memory coalescence**: profiling verification
-- **Vulkan Compute** as CUDA alternative (portability)
+- **Vulkan Compute** as CUDA alternative (portability) — `render/` already has base Vulkan infrastructure
 - **GPUDirect RDMA**: NIC → VRAM direct (requires Quadro/Tesla + RDMA NIC)
   - Used in HPC and high-frequency trading, not yet in gaming
   - Target latency: <10µs (vs current 62µs)
-  - Immediate alternative: optimize current Pinned Memory
 
 ---
 
@@ -49,10 +49,8 @@ This page collects forward-looking ideas and research directions that may be exp
 - **OpenBCI** (EEG/EMG) as exploration platform
 - Real-time signal decoding → mapping to ECS components
 - Biometric data becomes `ComponentID` like any other input
-- No distinction between keyboard input and EEG signal → everything is a component
-- **Real-time biometrics**:
-  - Heart rate, facial expressions
-  - Hand/eye movements, brainwaves
+- Enable external dependencies (Eigen, Boost, liblsl, BrainFlow) in `bci/` xmake
+- **Real-time biometrics**: heart rate, facial expressions, hand/eye movements, brainwaves
 - **Dynamic adaptation**: server modifies the experience based on player emotional state
 
 ---
@@ -60,8 +58,8 @@ This page collects forward-looking ideas and research directions that may be exp
 ## Advanced Rendering
 
 - **NeRF** (Neural Radiance Fields) for photorealism
-- **Spatial audio**: physical sound propagation in the environment
-- **Haptic feedback** (if hardware available)
+- **Spatial audio** via `audio/` module (physical sound propagation)
+- **Haptic feedback** via `haptic/` module (GVS, tFUS if hardware available)
 
 ---
 
@@ -77,13 +75,17 @@ This page collects forward-looking ideas and research directions that may be exp
 
 ## Advanced Memory Management
 
-- **Slab Allocator (`kmem_cache`)**:
-  - Mentioned in original discussion to avoid fragmentation
-  - **Discovered problem**: breaks zero-copy because objects are non-contiguous → impossible to mmap
-  - **Legitimate use case**: Session Management (frequent alloc/free of `lpl_session` structs)
-  - **Conclusion**: keep static array for Ring Buffer (optimal), kmem_cache only for sessions
+- **Slab Allocator (`kmem_cache`)**: for session management (frequent alloc/free), not for ring buffers (breaks zero-copy)
 - **State compression** for network serialization (bitpacking, varint)
-- **Memory pooling** for temporary components
+- **Memory pooling** via `memory/` module for temporary components
+
+---
+
+## Build System Improvements
+
+- **xmake kernel targets**: Add `insmod`/`rmmod` custom targets for kernel module management
+- **Decouple GPU/Vulkan**: Allow enabling GPU compute without Vulkan renderer for headless server
+- **Auto socket fallback**: Default to socket mode in dev, auto-detect kernel module availability
 
 ---
 
@@ -93,7 +95,6 @@ This page collects forward-looking ideas and research directions that may be exp
 - IP:Port lookup with **RCU** (Read-Copy-Update, not spinlock)
 - Per-session stats: packet count, latency, jitter
 - Client whitelist/blacklist
-- Planned for Phase 3 (massive multiplayer)
 
 ---
 
