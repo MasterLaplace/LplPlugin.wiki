@@ -11,6 +11,8 @@
 - **Quake/Source Engine**: client-side prediction, rollback, reconciliation
 - **NVIDIA GPUDirect**: HPC, high-frequency trading
 - **OpenBCI**: open-source brain-computer interface
+- **liblsl / BrainFlow**: EEG acquisition and Lab Streaming Layer transport (integrated as `bci/` dependencies, packaged in the official xmake-repo)
+- **Eigen**: linear algebra for covariance / Riemannian geometry in `bci/`
 - **NeRF** (Neural Radiance Fields): photorealistic rendering without meshes
 
 ---

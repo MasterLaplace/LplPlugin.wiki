@@ -6,6 +6,7 @@ The design of LplPlugin is guided by a strict set of principles that inform ever
 |-----------|-------------|
 | **Absolute Performance** | "Close to Metal" — zero unnecessary abstraction, native C++23 |
 | **Data-Oriented Design** | SoA (Structure of Arrays), memory coalescence, cache-friendly |
+| **Determinism** | Fixed-point maths and a fixed tick make runs reproducible bit-for-bit — the basis of replay, regression tests and rollback netcode |
 | **Zero-Copy** | Eliminate CPU↔RAM↔GPU copies at every stage of the pipeline |
 | **Server-Authoritative** | The server is the single source of truth; the client predicts locally |
 | **SOLID & Clean Code** | Strict SOLID principles, Doxygen, guard clauses, no inline comments, `.inl` files |

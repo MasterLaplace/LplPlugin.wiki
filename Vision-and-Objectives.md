@@ -22,18 +22,20 @@ These metrics are designed to be compatible with the **OpenViBE** ecosystem and 
 
 ## Module Architecture
 
-The engine follows a strict **flat modular architecture** — 16 independent static libraries orchestrated by xmake:
+The engine follows a strict **flat modular architecture** — 20 independent static libraries orchestrated by xmake:
 
 - **Foundation** (`core/`, `math/`, `memory/`): Platform types, fixed-point math, allocators. No engine dependencies. Pure C++23.
 - **Data Structures** (`container/`, `concurrency/`): Lock-free hash maps, Morton encoding, thread pools, spin locks.
 - **Simulation** (`ecs/`, `physics/`, `gpu/`): Entity Component System, world partitioning, collision, CUDA kernels.
-- **I/O** (`net/`, `input/`, `serial/`): Network transport, input management, serial port abstraction.
-- **Presentation** (`render/`, `audio/`, `haptic/`): Vulkan pipeline, spatial audio, haptic feedback with tactile and vestibular feedback integration (stubs).
-- **BCI** (`bci/`): OpenBCI driver, signal processing, Riemannian geometry, neural metrics.
+- **I/O** (`net/`, `input/`, `serial/`): Network transport, input management, state serialization & deterministic replay.
+- **Presentation** (`render/`, `image/`, `scene/`, `audio/`, `haptic/`): software + Vulkan renderer, 2D imaging, scene graph, spatial audio, haptic/vestibular feedback (stubs).
+- **BCI** (`bci/`): OpenBCI driver, signal processing, Riemannian geometry, neural metrics, calibration.
+- **Platform** (`platform/`): host backends (clock/display/gpu-memory/input) for userspace-Linux and freestanding-kernel targets.
+- **Tooling** (`bench/`): benchmark harness.
 - **Facade** (`engine/`): Top-level composition of all modules, providing the game loop.
 - **Kernel** (`kernel/`): Linux kernel module for zero-copy network I/O.
-- **Platform** (`platform/`): Platform-specific abstractions (Linux, Windows, macOS) for cross-platform support and LplKernel integration.
-- **Legacy** (`_legacy/`): Previous-generation prototype preserved for reference and feature parity verification.
+
+The previous-generation prototype has been archived out of the tree (kept for reference and feature-parity checks) rather than shipped as a `_legacy/` directory.
 
 ### Predecessor: Flakkari
 

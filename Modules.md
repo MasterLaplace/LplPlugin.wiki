@@ -1,6 +1,6 @@
 # Modules
 
-The LplPlugin engine is organized into **16 independent static libraries** (`lpl-<name>`), each with its own `xmake.lua`, `include/lpl/<name>/` headers, and `src/` implementations. The `engine/` module serves as the top-level **facade** that aggregates all others.
+The LplPlugin engine is organized into **20 independent static libraries** (`lpl-<name>`), each with its own `xmake.lua`, `include/lpl/<name>/` headers, and `src/` implementations. The `engine/` module serves as the top-level **facade** that aggregates all others; a separate `samples/` tree holds example code.
 
 > **Build target naming**: Each module compiles to `lpl-<name>` (e.g., `lpl-core`, `lpl-math`, `lpl-ecs`).
 > **Code style**: SOLID principles, Doxygen `/**@` documentation, `.inl` inline files, guard clauses, no inline comments.
@@ -248,17 +248,18 @@ Neural speed scale: `concentration [0..1] → scale [0.70x .. 1.30x]`. Blink jum
 
 ---
 
-## 11. render/ — Vulkan Renderer
+## 11. render/ — Renderer (software + Vulkan)
 
-**Target**: `lpl-render` → `lpl-core`, `lpl-math`, `lpl-memory` (+ vulkan-hpp, ImGui)
+**Target**: `lpl-render` → `lpl-shaders`, `lpl-core`, `lpl-math`, `lpl-memory` (+ imgui, vulkan-hpp, vulkan-loader, stb, tinyobjloader, glm)
 
-Vulkan rendering pipeline ported from the [VkWrapper](https://github.com/EngineSquared/VkWrapper.git) project. Includes:
-- Vulkan device/instance/swapchain management
-- Graphics pipeline setup
-- ImGui integration (GLFW + Vulkan backend)
-- Texture loading, model loading
+A renderer built around an `IRenderer` interface with two interchangeable backends and a **cross-target parity** guarantee (the software path and the Vulkan path produce the same image, checked by `RenderParity`):
 
-> **Note**: The Vulkan dependency is optional. Use `xmake f --renderer=n` to completely disable Vulkan and GLFW for headless server builds.
+- **VulkanRenderer** — device/instance/swapchain, graphics pipeline, ImGui (GLFW + Vulkan backend), texture and model loading (stb, tinyobjloader).
+- **SoftwareRasterizer** — dependency-free CPU rasterizer (its `Topology` uses only `+,-,*,/` and a hardware `sqrt`), so a frame can be produced with no GPU at all.
+
+Supporting pieces: `Camera`, `Projection`, `Material`, `Pbr` (physically-based shading), `Lighting`, `Mesh`, `Instancing`, `Texture`, `Shader`, `AssetCache`, a `RayTracer`, and `Foveated` rendering (higher resolution at the gaze centre — a VR/FullDive-oriented optimization). A `kernel/` subtree keeps a rendering path usable from the freestanding side.
+
+> **Note**: the renderer is optional. `xmake f --renderer=n` disables Vulkan and GLFW for headless server builds; the engine then links without `lpl-render`.
 
 ---
 
@@ -280,9 +281,9 @@ Architecture stub for haptic/vestibular feedback (GVS, tFUS). Not yet implemente
 
 ## 14. bci/ — Brain-Computer Interface
 
-**Target**: `lpl-bci` → `lpl-core`, `lpl-math`, `lpl-input`
+**Target**: `lpl-bci` → `lpl-core`, `lpl-math`, `lpl-input`, `lpl-container` (+ eigen, liblsl, brainflow optional)
 
-Merged module combining the adapter layer (`src/bci/`) and the full DSP pipeline from `plugins/bci/`. Organized into sub-directories:
+Full acquisition-to-metric pipeline. Organized into sub-directories:
 
 | Sub-directory | Content |
 |---------------|---------|
@@ -328,19 +329,56 @@ Per-subject calibration: a ~30 s rest phase collects a baseline so metrics like 
 
 ---
 
-## 15. serial/ — Serial Port
+## 15. serial/ — Serialization & Replay
 
-**Target**: `lpl-serial` → `lpl-core`
+**Target**: `lpl-serial` → `lpl-core`, `lpl-math`, `lpl-ecs`, `lpl-net`, `lpl-input`
 
-Serial port abstraction for USB communication (used by BCI driver for `/dev/ttyUSB0`).
+State serialization and deterministic replay (not the USB serial port — that lives in `bci/source/serial/` now). Built around an `ISerializable` interface plus `StateSnapshot` (a serialized world state at a given tick):
+
+- **ReplayRecorder** — serialize frames + snapshots to disk as the simulation runs.
+- **ReplayPlayer** — seek to the closest tick by binary search over snapshots, then replay forward.
+
+Because the simulation is deterministic (fixed-point maths, fixed tick), a recorded input+snapshot stream reproduces a run bit-for-bit — the basis for debugging, regression tests and the rollback netcode in `net/`.
 
 ---
 
-## 16. engine/ — Engine Facade
+## 16. platform/ — Hardware Abstraction
 
-**Target**: `lpl-engine` → ALL other modules
+**Target**: `lpl-platform` → `lpl-core`
 
-Top-level facade that depends on **all 15 other modules**. Provides the `Core` class — the single entry point for the engine.
+Backend interfaces that let the engine run against different hosts (userspace Linux today, the freestanding kernel target tomorrow) behind one API: `IPlatform`, `IClockBackend`, `IDisplayBackend`, `IGpuMemoryBackend`, `IInputBackend`. Concrete backends live in `platform/linux/` and `platform/kernel/`; swapping host means swapping a backend, not touching the engine.
+
+---
+
+## 17. image/ — 2D Imaging
+
+**Target**: `lpl-image` → `lpl-core`
+
+Dependency-free 2D imaging: `Surface` and `Image` buffers, `Color`, a `Painter` for software drawing, and a `Codec` for encode/decode. Used where a frame or texture must be produced without a GPU (software renderer output, tooling, headless capture).
+
+---
+
+## 18. scene/ — Scene Graph
+
+**Target**: `lpl-scene` → `lpl-core`, `lpl-math`
+
+Lightweight scene description: a `Scene` container and `Transform2D` nodes. Sits above the ECS/renderer to organize what gets drawn.
+
+---
+
+## 19. bench/ — Benchmark Harness
+
+**Target**: `lpl-bench` → `lpl-core`
+
+The measurement library behind `lpl-benchmark`: a `Harness` that times a callback, aggregates runs (mean, min, p99, variance, sample count) and classifies real-time budgets, plus `SystemInfo` for host/CPU details. Shared so any module can be micro-benchmarked the same way.
+
+---
+
+## 20. engine/ — Engine Facade
+
+**Target**: `lpl-engine` → ALL other modules (`lpl-render` only when `--renderer` is on) + glfw
+
+Top-level facade that depends on every other module. Provides the `Core` class — the single entry point for the engine.
 
 **Core** owns by composition:
 - `WorldPartition`, `Network`, `SystemScheduler`, `InputManager`, `PacketQueue`, `SessionManager`

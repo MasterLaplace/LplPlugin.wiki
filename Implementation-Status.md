@@ -37,15 +37,24 @@
 | **net/** | `lpl-net` | Network (driver + socket fallback + PacketQueue) | ✅ 100% | Tri-mode transport |
 | **net/** | `lpl-net` | SessionManager + Systems | ✅ 100% | — |
 | **input/** | `lpl-input` | InputManager (keys, axes, neural per entity) | ✅ 100% | Shared srv/cli logic |
-| **serial/** | `lpl-serial` | Serial port abstraction | ✅ 100% | — |
+| **platform/** | `lpl-platform` | HW backends (clock/display/gpu-memory/input) | 🔄 Interfaces | linux + kernel backends |
+| **serial/** | `lpl-serial` | State serialization & deterministic replay | 🔄 Partial | `StateSnapshot` + `ISerializable`; Recorder/Player stubs |
 
 ### Presentation Modules
 
 | Module | Target | Feature | Status | Notes |
 |--------|--------|---------|--------|-------|
-| **render/** | `lpl-render` | Vulkan pipeline (ported from VkWrapper) | 🔄 90% | ImGui integrated |
-| **audio/** | `lpl-audio` | Spatial audio | ⬜ Stub | Architecture only |
-| **haptic/** | `lpl-haptic` | Haptic/vestibular feedback | ⬜ Stub | Architecture only |
+| **render/** | `lpl-render` | Software rasterizer + Vulkan backend (`IRenderer`) | 🔄 90% | RenderParity, PBR, foveated, ray tracer; ImGui integrated |
+| **image/** | `lpl-image` | 2D software imaging (Surface, Painter, Codec) | 🔄 Partial | GPU-free frame/texture production |
+| **scene/** | `lpl-scene` | Scene graph (Scene, Transform2D) | 🔄 Partial | — |
+| **audio/** | `lpl-audio` | Spatial audio | ⬜ Stub | HRTF @todo |
+| **haptic/** | `lpl-haptic` | Haptic/vestibular feedback | ⬜ Stub | Actuator mapping @todo |
+
+### Tooling
+
+| Module | Target | Feature | Status | Notes |
+|--------|--------|---------|--------|-------|
+| **bench/** | `lpl-bench` | Benchmark harness (Harness, SystemInfo) | ✅ 100% | mean/min/p99/variance, real-time budget classes |
 
 ### Kernel
 

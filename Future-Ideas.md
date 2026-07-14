@@ -17,8 +17,8 @@ This page collects forward-looking ideas and research directions that may be exp
 
 - Cloth, fluid, and soft-body collisions
 - High-performance collision engine: SIMD, GPU BVH/Octree
-- GPU broad-phase → selective narrow-phase (GJK, SAT)
-- **CUDA physics port**: Bring back `PhysicsGPU.cu` from `_legacy/` into `gpu/` module
+- GPU broad-phase → selective narrow-phase (GJK, SAT) — *narrow-phase GJK/SAT still stubbed in `physics/CollisionDetector`*
+- **CUDA physics port** — ✅ done: `PhysicsGPU.cu` is now `gpu/PhysicsKernel.cu`
 
 ---
 
@@ -51,7 +51,7 @@ This page collects forward-looking ideas and research directions that may be exp
 - Real-time signal decoding → mapping to ECS components
 - Biometric data becomes `ComponentID` like any other input
 - No distinction between "game input" and "biometric input", all are ECS components
-- Enable external dependencies (Eigen, Boost, liblsl, BrainFlow) in `bci/` xmake
+- Enable external dependencies (Eigen, liblsl, BrainFlow) in `bci/` xmake — ✅ done: packaged in the official xmake-repo
 - **Real-time biometrics**: heart rate, facial expressions, hand/eye movements, brainwaves
 - **Dynamic adaptation**: server modifies the experience based on player emotional state
 
@@ -87,11 +87,11 @@ This page collects forward-looking ideas and research directions that may be exp
 
 ---
 
-## Build System Improvements
+## Build System Improvements — ✅ all shipped
 
-- **xmake kernel targets**: Add `insmod`/`rmmod` custom targets for kernel module management
-- **Decouple GPU/Vulkan**: Allow enabling GPU compute without Vulkan renderer for headless server
-- **Auto socket fallback**: Default to socket mode in dev, auto-detect kernel module availability
+- **xmake kernel targets** — ✅ done: `kmod-build/install/uninstall/logs/clean`
+- **Decouple GPU/Vulkan** — ✅ done: `--cuda` and `--renderer` are independent options (Allow to enable GPU compute for headless server)
+- **Auto socket fallback** — ✅ done: server tries `/dev/lpl0`, falls back to a UDP socket
 
 ---
 

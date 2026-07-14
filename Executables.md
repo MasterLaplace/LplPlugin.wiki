@@ -24,21 +24,25 @@ xmake run lpl-server
 
 ---
 
-## `lpl-benchmark` — Physics Benchmark
+## `lpl-benchmark` — Micro-benchmark Suite
 
-**Source**: `apps/benchmark/main.cpp`
+**Source**: `apps/benchmark/main.cpp` (uses the `lpl-bench` harness)
 **Build**: `xmake build lpl-benchmark`
 
-CPU benchmark suite. Measures:
-- Frame time min/avg/max
-- Number of inter-chunk migrations
-- Number of chunks created
-- EntityRegistry lookup time
+CPU micro-benchmark suite. Each case reports mean ± relative stddev, min, p99 and sample count. Covers:
+- Allocators (arena / pool / libc `malloc`)
+- CORDIC `sin` (Fixed32) vs `std::sin`, with accuracy vs libm
+- EntityRegistry create/destroy, WorldPartition build+insert
+- Physics scalability sweep (1k → 20k entities, real-time budget classification)
+- FlatAtomicHashMap (insert / get / forEach / parallel / churn)
+- SoA vs AoS layout, SparseSet vs linear scan, N² vs broad-phase collision
+
+See [[Performance Results|Performance-Results]] for the latest numbers.
 
 **Usage**:
 ```sh
 xmake build lpl-benchmark
-xmake run lpl-benchmark
+./build/linux/x86_64/release/lpl-benchmark [numEntities] [numFrames]
 ```
 
 ---

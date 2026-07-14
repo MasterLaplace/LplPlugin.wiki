@@ -5,25 +5,30 @@
 ```sh
 LplPlugin/
 ├── xmake.lua             # Root orchestrator
-├── core/                 # lpl-core: Platform types, assertions
+├── core/                 # lpl-core: Platform types, assertions, logging
 ├── math/                 # lpl-math: Vec3, Quat, Fixed32, CORDIC
 ├── memory/               # lpl-memory: PinnedAllocator, pools
-├── container/            # lpl-container: FlatAtomicsHashMap, Morton
 ├── concurrency/          # lpl-concurrency: ThreadPool, SpinLock
+├── container/            # lpl-container: FlatAtomicsHashMap, Morton
+├── gpu/                  # lpl-gpu: CUDA lifecycle, physics kernels
 ├── ecs/                  # lpl-ecs: EntityRegistry, Partition (SoA chunks)
 ├── physics/              # lpl-physics: WorldPartition, collision, octree
-├── net/                  # lpl-net: UDP transport, protocol, PacketQueue
-├── gpu/                  # lpl-gpu: CUDA lifecycle, physics kernels
+├── net/                  # lpl-net: transport, protocol, session, netcode
 ├── input/                # lpl-input: InputManager (keys, axes, neural)
-├── render/               # lpl-render: Vulkan pipeline, ImGui
+├── platform/             # lpl-platform: HW backends (clock/display/gpu/input)
+├── render/               # lpl-render: software + Vulkan renderer, ImGui
+├── shaders/              # lpl-shaders: shader sources for the renderer
+├── image/                # lpl-image: 2D software imaging (Surface, Painter, Codec)
+├── scene/                # lpl-scene: scene graph (Scene, Transform2D)
 ├── audio/                # lpl-audio: Spatial audio (stub)
 ├── haptic/               # lpl-haptic: Haptic/vestibular (stub)
-├── bci/                  # lpl-bci: OpenBCI, FFT, DSP, metrics
-├── serial/               # lpl-serial: Serial port abstraction
+├── bci/                  # lpl-bci: OpenBCI, FFT, DSP, metrics, calibration
+├── serial/               # lpl-serial: state serialization & deterministic replay
+├── bench/                # lpl-bench: benchmark harness (Harness, SystemInfo)
 ├── engine/               # lpl-engine: Facade aggregating all modules
 ├── kernel/               # lpl_kmod.c (Netfilter + ring buffers)
 ├── apps/                 # lpl-server, lpl-client, lpl-benchmark
-└── _legacy/              # Previous-generation prototype (reference)
+└── samples/              # example code
 ```
 
 ---
@@ -31,27 +36,31 @@ LplPlugin/
 ## Dependency Graph
 
 ```sh
-lpl-engine (facade)
+lpl-engine (facade — depends on every module; lpl-render only when --renderer is on)
 ├── lpl-core
 ├── lpl-math         # lpl-core
 ├── lpl-memory       # lpl-core
-├── lpl-container    # lpl-core, lpl-math
 ├── lpl-concurrency  # lpl-core
-├── lpl-ecs          # lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency
-├── lpl-physics      # lpl-ecs, lpl-math, lpl-container
+├── lpl-container    # lpl-core, lpl-memory, lpl-concurrency
+├── lpl-gpu          # lpl-core, lpl-math, lpl-memory
+├── lpl-ecs          # lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency, lpl-gpu
+├── lpl-physics      # lpl-core, lpl-math, lpl-memory, lpl-container, lpl-ecs (+lpl-gpu)
 ├── lpl-net          # lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency, lpl-ecs
-├── lpl-gpu          # lpl-core, lpl-math
 ├── lpl-input        # lpl-core, lpl-math
-├── lpl-render       # lpl-core, lpl-math, lpl-memory  (+ Vulkan SDK, ImGui)
-├── lpl-audio        # lpl-core
-├── lpl-haptic       # lpl-core
-├── lpl-bci          # lpl-core, lpl-math, lpl-input
-└── lpl-serial       # lpl-core
+├── lpl-platform     # lpl-core
+├── lpl-render       # lpl-shaders, lpl-core, lpl-math, lpl-memory  (+ Vulkan, ImGui, glm, stb, tinyobjloader)
+├── lpl-image        # lpl-core
+├── lpl-scene        # lpl-core, lpl-math
+├── lpl-audio        # lpl-core, lpl-math
+├── lpl-haptic       # lpl-core, lpl-math
+├── lpl-bci          # lpl-core, lpl-math, lpl-input, lpl-container (+ eigen, liblsl, brainflow)
+├── lpl-serial       # lpl-core, lpl-math, lpl-ecs, lpl-net, lpl-input
+└── lpl-bench        # lpl-core
 
 Apps:
 ├── lpl-server       # lpl-engine
 ├── lpl-client       # lpl-engine
-└── lpl-benchmark    # lpl-core..lpl-physics (subset)
+└── lpl-benchmark    # lpl-bench + lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency, lpl-ecs, lpl-physics
 ```
 
 ---

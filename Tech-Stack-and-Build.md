@@ -4,10 +4,10 @@
 
 | Language / Tool | Usage |
 |-----------------|-------|
-| **C++23** | Full engine — all 16 modules (`-fno-rtti`, `-fno-exceptions`) |
+| **C++23** | Full engine — all 20 static-library modules (`-fno-rtti`, `-fno-exceptions`; `lpl-bci` re-enables `-fexceptions`) |
 | **C17** | Linux kernel module (`lpl_kmod.c`), network protocol |
-| **Vulkan** | Rendering pipeline (ported from VkWrapper), ImGui integration |
-| **CUDA** | GPU physics kernels (legacy — port pending) |
+| **Vulkan** | Vulkan rendering backend, ImGui integration (optional, `--renderer`) |
+| **CUDA** | GPU physics kernels (`PhysicsKernel.cu`) — optional (`--cuda`), automatic CPU fallback |
 | **xmake** | Build system — orchestrates all modules as static libraries |
 
 ## Prerequisites
@@ -18,6 +18,7 @@
 - **Vulkan SDK** (vulkan-headers, vulkan-loader, vulkan-hpp)
 - **ImGui** (auto-fetched by xmake with GLFW + Vulkan backends)
 - NVIDIA CUDA Toolkit *(optional — automatic CPU fallback)*
+- **BCI dependencies** (`eigen`, `liblsl`, `brainflow`) are auto-fetched by xmake from the official [xmake-repo](https://github.com/xmake-io/xmake-repo); `brainflow` is optional
 
 ## Repository Layout
 
@@ -32,33 +33,31 @@ LplPlugin/
 ├── memory/               # PinnedAllocator, pool allocators
 ├── container/            # FlatAtomicsHashMap, Morton encoding
 ├── concurrency/          # ThreadPool, SpinLock
+├── gpu/                  # CUDA lifecycle, physics kernels (inline stubs w/o nvcc)
 ├── ecs/                  # EntityRegistry, Partition (SoA chunks)
 ├── physics/              # WorldPartition, collision, octree
-├── net/                  # UDP transport (kernel / socket), protocol
-├── gpu/                  # CUDA lifecycle, physics kernels (stubs)
+├── net/                  # transport (kernel / socket), protocol, session, netcode
 ├── input/                # InputManager (keys, axes, neural)
-├── render/               # Vulkan pipeline, ImGui
+├── platform/             # HW backends (clock/display/gpu-memory/input)
+├── render/               # software + Vulkan renderer, ImGui (optional)
+├── shaders/              # shader sources
+├── image/                # 2D software imaging (Surface, Painter, Codec)
+├── scene/                # scene graph (Scene, Transform2D)
 ├── audio/                # Spatial audio (stub)
 ├── haptic/               # Haptic feedback (stub)
-├── bci/                  # OpenBCI driver, FFT, SignalMetrics, Riemannian
+├── bci/                  # OpenBCI driver, FFT, SignalMetrics, Riemannian, calibration
 │   ├── include/lpl/bci/
 │   ├── src/
 │   └── tests/
-├── serial/               # Serial port abstraction
+├── serial/               # state serialization & deterministic replay
+├── bench/                # benchmark harness (Harness, SystemInfo)
 ├── engine/               # Top-level facade (depends on ALL modules)
 ├── kernel/               # Linux kernel module (lpl_kmod.c)
 ├── apps/                 # Executables
 │   ├── server/           # lpl-server (headless, authoritative)
-│   ├── client/           # lpl-client (Vulkan desktop)
-│   └── benchmark/        # lpl-benchmark (CPU benchmark suite)
-└── _legacy/              # Previous-generation prototype (reference)
-    ├── apps/
-    ├── engine/
-    ├── kernel/
-    ├── plugins/
-    ├── shared/
-    ├── Makefile
-    └── README.md
+│   ├── client/           # lpl-client (desktop / VR)
+│   └── benchmark/        # lpl-benchmark (micro-benchmark suite)
+└── samples/              # example code
 ```
 
 Each module follows the pattern: `<module>/include/lpl/<module>/` for public headers, `<module>/src/` for implementations, with `.inl` files for inline function bodies.
@@ -67,7 +66,7 @@ Each module follows the pattern: `<module>/include/lpl/<module>/` for public hea
 
 | Target | Command | Description |
 |--------|---------|-------------|
-| **All** | `xmake build -j$(nproc)` | Build all 16 modules + 3 executables |
+| **All** | `xmake build -j$(nproc)` | Build all 20 modules + 3 executables |
 | **Server** | `xmake build lpl-server` | Headless authoritative server |
 | **Client** | `xmake build lpl-client` | Vulkan desktop client |
 | **Benchmark** | `xmake build lpl-benchmark` | CPU benchmark (ECS, physics, containers) |

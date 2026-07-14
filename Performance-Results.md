@@ -30,7 +30,9 @@
 
 ---
 
-## CPU Benchmark (`benchmark.cpp`)
+## CPU Benchmark (`benchmark.cpp`) — historical (Feb 2026)
+
+> Historical run from the original benchmark app, kept for comparison. The suite has since been rewritten — see [Current Benchmark Suite](#current-benchmark-suite-2026-07-14) below for the up-to-date numbers.
 
 **Configuration**: 10,000 entities, 100 frames, random spatial distribution  
 **Command**: `make benchmark && ./benchmark [numEntities] [numFrames]`
@@ -100,6 +102,69 @@
 | `SLEEP_VELOCITY_SQ_THRESHOLD` | 0.01f | Threshold 0.1 m/s |
 | `SLEEP_FRAMES_THRESHOLD` | 30 | ~0.5s at 60Hz |
 | `BRUTE_FORCE_THRESHOLD` | 32 | = octree leafCapacity |
+
+---
+
+## Current Benchmark Suite (2026-07-14)
+
+> The benchmark app was rewritten since the February 2026 runs above into a broader micro-benchmark suite (`lpl-bench` harness). These numbers therefore measure **different things** than the historical tables — keep both; do not equate a row here with a row above. Each line reports mean ± relative stddev, with min and p99, over `n` samples.
+>
+> **Host**: Intel Core Ultra 7 165H, 22 threads, Release build (`-O3`), CPU backend (no CUDA).
+
+### Allocators (100k × 64-byte blocks)
+
+| Allocator | Mean | Notes |
+|-----------|------|-------|
+| Pool (acquire + release) | **433.8 µs** | fastest — free-list reuse |
+| Arena (bump-alloc + reset) | 1.325 ms | — |
+| `malloc` + `free` (libc baseline) | 1.528 ms | reference |
+
+### Trigonometry — CORDIC (Fixed32) vs libm
+
+| Op | Mean | Notes |
+|----|------|-------|
+| CORDIC `sin` 1M | 12.1 ms | deterministic fixed-point |
+| `std::sin` 1M (double) | 4.373 ms | libm reference |
+
+CORDIC accuracy vs libm: max abs error **1.802e-04**, RMS **3.269e-05** over 200,000 samples in [-π/2, π/2]. The point is determinism and no `libm` dependency, not beating hardware `sin`.
+
+### Physics scalability sweep (integrate + O(n²) collide + sleep, CPU)
+
+| Entities | Step time | Throughput | Budget |
+|----------|-----------|-----------|--------|
+| 1k | 3.429 ms | 2.92e5 ent/s | real-time (≥60 fps) |
+| 2k | 6.78 ms | 2.95e5 ent/s | real-time (≥60 fps) |
+| 5k | 19.56 ms | 2.56e5 ent/s | playable (≥30 fps) |
+| 10k | 33.05 ms | 3.03e5 ent/s | playable (≥30 fps) |
+| 20k | 58.18 ms | 3.44e5 ent/s | too slow (<30 fps) |
+
+The O(n²) collision term is what bends the curve; broad-phase closes the gap (see below). This is the CPU fallback — the CUDA backend is not exercised here.
+
+### Data structures & threading
+
+| Benchmark | Mean | Notes |
+|-----------|------|-------|
+| EntityRegistry create/destroy 10k | 317.9 µs | — |
+| EntityRegistry create 100k | 2.066 ms | — |
+| WorldPartition build + insert 10k | 1.515 ms | — |
+| FlatAtomicHashMap insert 16k | 329 µs | — |
+| FlatAtomicHashMap get 16k | 337.8 µs | wait-free read |
+| FlatAtomicHashMap forEach 16k | 329.5 µs | — |
+| FlatAtomicHashMap forEachParallel 16k | 1.162 ms | thread dispatch overhead dominates at this size |
+| FlatAtomicHashMap insert/remove churn 16k | 5.376 ms | — |
+| ThreadPool dispatch 10k tasks | 28.91 ms | — |
+| SparseSet lookup 1k | **1.081 µs** | vs linear scan 3.139 ms (~2900×) |
+
+### Layout & broad-phase
+
+| Benchmark | Mean | Notes |
+|-----------|------|-------|
+| Sum-x AoS (`Vec3[]`) 1M | 668.2 µs | — |
+| Sum-x SoA (`float[]`) 1M | 660.6 µs | SoA edges out AoS for the streamed sum |
+| N² AABB collision (2k) | 6.696 ms | brute force |
+| Broad-phase `queryRadius` (2k, r=10) | **843.8 µs** | ~8× faster than N² |
+
+> **How to reproduce**: `xmake build lpl-benchmark` then run the binary (e.g. `./build/linux/x86_64/release/lpl-benchmark 10000 100`). Numbers vary with host and thermal state — rerun on your own machine before quoting.
 
 ---
 

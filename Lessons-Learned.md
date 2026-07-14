@@ -48,9 +48,9 @@
 
 ## Modularization
 
-- **Flat module architecture scales**: 16 independent `lpl-<name>` libraries with explicit deps is cleaner than one monolithic `engine/`
+- **Flat module architecture scales**: 20 independent `lpl-<name>` libraries with explicit deps is cleaner than one monolithic `engine/`
 - **xmake > Make for C++ projects**: native dependency resolution, package management, and build modes eliminate Makefile complexity
-- **Move legacy, don't delete**: `_legacy/` preserves reference implementations and git history for feature parity verification
+- **Archive legacy, don't delete**: the previous-generation prototype was kept (out of the build tree, with git history) for reference and feature-parity checks rather than deleted outright
 - **Code quality requires consistency**: Doxygen style (`/**@`), `.inl` files, guard clauses — must be enforced from the start, not retrofitted
 
 ---

@@ -15,17 +15,16 @@
 
 ## Phase 2: Architecture Refactor & Modularization — ✅ COMPLETED
 
-- [x] Refactor from monolithic `engine/`+`shared/`+`plugins/` to **16 flat modules**
+- [x] Refactor from monolithic `engine/`+`shared/`+`plugins/` to **20 flat modules**
 - [x] Migrate build system from Make to **xmake** (C++23, `-fno-rtti`, `-fno-exceptions`)
 - [x] Apply SOLID principles, Doxygen documentation, `.inl` inline files, guard clauses
 - [x] Merge `plugins/bci/` into root `bci/` module with full DSP pipeline
-- [x] Integrate VkWrapper as `render/` module (Vulkan pipeline)
-- [x] Move legacy code to `_legacy/` directory
-- [x] Create `engine/` facade aggregating all 15 module dependencies
-- [ ] Port CUDA physics from legacy `PhysicsGPU.cu` to `gpu/` module
-- [ ] Port kernel module install/uninstall to xmake custom targets
-- [ ] Implement automatic socket fallback when kernel module unavailable
-- [ ] Decouple GPU compute from Vulkan renderer for headless server
+- [x] Integrate a Vulkan backend into the `render/` module (alongside a software rasterizer)
+- [x] Create `engine/` facade aggregating all module dependencies
+- [x] Port CUDA physics from legacy `PhysicsGPU.cu` to `gpu/` module (`PhysicsKernel.cu`)
+- [x] Port kernel module install/uninstall to xmake custom targets (`kmod-*`)
+- [x] Implement automatic socket fallback when kernel module unavailable
+- [x] Decouple GPU compute (`--cuda`) from the renderer (`--renderer`) for headless server
 
 ---
 
@@ -64,9 +63,9 @@
 - [x] `RiemannianGeometry` — $\delta_R$ affine-invariant, $D_M$ Mahalanobis, Jacobi (12 tests ✅)
 - [x] `NeuralMetrics` — normalised struct `from_state()`, `muscle_alert`
 - [x] BCI module architecture (sources, DSP pipeline, metrics, streams)
-- [ ] Enable BrainFlow, LSL, Eigen external dependencies in xmake
+- [x] Enable BrainFlow, LSL, Eigen external dependencies in xmake (merged into the official xmake-repo)
 - [ ] **LSL Outlet** — Broadcast corrected EEG timestamps
-- [ ] Auto-calibration phase (30s rest → compute `baseline_R`)
+- [~] Auto-calibration phase (30s rest → compute `baseline_R`) — in progress (`bci/calibration/`)
 - [ ] **OpenViBE Box Algorithms** — `CBoxAlgorithmStabilityMonitor`, `CBoxAlgorithmMuscleRelaxation`
 - [ ] Visual feedback loop conditioned on `NeuralMetrics`
 - [ ] Neural signal mapping (motor imagery decoding) → ECS components

@@ -294,7 +294,7 @@ BRUTE_FORCE_THRESHOLD       = 32         // = octree leafCapacity
 
 ## 6.18 Flat Module Architecture vs Monolithic `engine/`
 
-**Choice**: Decompose the monolithic `engine/` + `shared/` + `plugins/` into **16 independent root-level modules**, each with its own `xmake.lua`, `include/lpl/<name>/`, and `src/`.
+**Choice**: Decompose the monolithic `engine/` + `shared/` + `plugins/` into independent root-level modules (**16 at the time of the refactor, 20 today**), each with its own `xmake.lua`, `include/lpl/<name>/`, and `src/`.
 
 **Reasons**:
 - Monolithic `engine/` grew to 19+ header files with tangled dependencies → build times and comprehension suffered
@@ -312,7 +312,7 @@ BRUTE_FORCE_THRESHOLD       = 32         // = octree leafCapacity
 **Choice**: Replace the legacy `Makefile` with **xmake** as the sole build system.
 
 **Reasons**:
-- Make required manual `-I` flag management for each module → error-prone at 16 modules
+- Make required manual `-I` flag management for each module → error-prone at 20 modules
 - xmake handles dependency resolution between targets natively (`add_deps`)
 - Built-in package management (`add_requires`) for Vulkan SDK, ImGui, etc.
 - Cross-compilation support (Android NDK) without custom toolchain files
@@ -350,6 +350,60 @@ BRUTE_FORCE_THRESHOLD       = 32         // = octree leafCapacity
 - Removed all EngineSquared dependencies (entt, spdlog) — replaced by `lpl-core` and `lpl-ecs`
 - Removed EngineSquared plugin/system abstractions — adapted to `lpl-engine` SystemScheduler
 - Internal headers (`src/vk/`) kept private to the render module
+
+---
+
+## 6.22 Software Rasterizer alongside Vulkan (`IRenderer` parity)
+
+**Choice**: Put both a dependency-free CPU `SoftwareRasterizer` and the `VulkanRenderer` behind one `IRenderer` interface, and check they produce the same image via `RenderParity`.
+
+**Reasons**:
+- A frame can be produced with no GPU at all (CI, headless capture, the freestanding target where Vulkan may be absent).
+- Parity turns the software path into an oracle: any divergence in the Vulkan path is a bug, caught by comparison.
+- The software rasterizer's `Topology` uses only `+,-,*,/` and a hardware `sqrt`, so it stays deterministic and portable.
+
+**Cost**: two backends to maintain; parity testing to keep honest.
+
+---
+
+## 6.23 Platform Backend Abstraction (`lpl-platform`)
+
+**Choice**: Route host services (clock, display, GPU memory, input) through backend interfaces (`IClockBackend`, `IDisplayBackend`, `IGpuMemoryBackend`, `IInputBackend`) with concrete `linux/` and `kernel/` implementations.
+
+**Reason**: the engine targets both userspace Linux and a freestanding kernel host. Swapping host means swapping a backend, not editing the engine. This is what keeps the hosted and freestanding builds from forking.
+
+---
+
+## 6.24 Serialization & Deterministic Replay (`lpl-serial`)
+
+**Choice**: Repurpose the `serial/` module from a USB serial-port wrapper (that concern moved to `bci/source/serial/`) into state serialization and deterministic replay: `ISerializable`, `StateSnapshot`, `ReplayRecorder`, `ReplayPlayer`.
+
+**Reason**: the simulation is already deterministic (fixed-point maths, fixed tick), so a recorded input + snapshot stream reproduces a run bit-for-bit. That gives debugging, regression tests and the rollback netcode a common substrate instead of three ad-hoc mechanisms.
+
+---
+
+## 6.25 RCU Sessions & Rollback Netcode (`lpl-net`)
+
+**Choice**: Move `SessionManager` toward Read-Copy-Update semantics and add a snapshot-ring `RollbackStrategy` in `net/netcode/`.
+
+**Reasons**:
+- Broadcast reads the session set every tick while connections mutate it — RCU lets readers proceed without locking out writers.
+- Rollback needs a circular buffer of serialized snapshots (built on `lpl-serial`) to rewind and re-simulate on late/mispredicted input.
+
+**Status**: stubs in place; not yet the default path.
+
+---
+
+## 6.26 Platform-Scoped Packaging over Source Patching (BrainFlow / liblsl)
+
+**Choice**: To get `brainflow` and `liblsl` into the official xmake-repo, scope each recipe to the platforms it genuinely supports (build from source on Linux/macOS, ship BrainFlow's official prebuilt binaries on Windows x64/x86, skip unsupported combos) instead of patching upstream sources to force-compile everywhere.
+
+**Reasons**:
+- Inline source rewrites (ATL removal, `std::tr1` fixes) were unmergeable and fragile.
+- The test framework skips a package on platforms with no matching `on_install`, so scoping is clean rather than a failure.
+- `-DLSL_OPTIMIZATIONS=OFF` drops liblsl's LTO, which otherwise emits clang bitcode that GNU `ld` can't archive.
+
+**Outcome**: merged upstream into `xmake-io/xmake-repo`; `bci/` now resolves its deps from the official repo.
 
 ---
 
