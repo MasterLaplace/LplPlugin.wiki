@@ -21,37 +21,37 @@
 
 ## Repository Layout
 
-```
+```sh
 LplPlugin/
-├── xmake.lua             ← Root orchestrator (project settings, module includes)
-├── core/                 ← Platform abstraction, types, assertions
-│   ├── include/lpl/core/ ← Public headers
-│   ├── src/              ← Implementation
-│   └── xmake.lua         ← Module build config (lpl-core)
-├── math/                 ← Vec3, Quat, Fixed32, CORDIC, BoundaryBox
-├── memory/               ← PinnedAllocator, pool allocators
-├── container/            ← FlatAtomicsHashMap, Morton encoding
-├── concurrency/          ← ThreadPool, SpinLock
-├── ecs/                  ← EntityRegistry, Partition (SoA chunks)
-├── physics/              ← WorldPartition, collision, octree
-├── net/                  ← UDP transport (kernel / socket), protocol
-├── gpu/                  ← CUDA lifecycle, physics kernels (stubs)
-├── input/                ← InputManager (keys, axes, neural)
-├── render/               ← Vulkan pipeline, ImGui
-├── audio/                ← Spatial audio (stub)
-├── haptic/               ← Haptic feedback (stub)
-├── bci/                  ← OpenBCI driver, FFT, SignalMetrics, Riemannian
+├── xmake.lua             # Root orchestrator (project settings, module includes)
+├── core/                 # Platform abstraction, types, assertions
+│   ├── include/lpl/core/ # Public headers
+│   ├── src/              # Implementation
+│   └── xmake.lua         # Module build config (lpl-core)
+├── math/                 # Vec3, Quat, Fixed32, CORDIC, BoundaryBox
+├── memory/               # PinnedAllocator, pool allocators
+├── container/            # FlatAtomicsHashMap, Morton encoding
+├── concurrency/          # ThreadPool, SpinLock
+├── ecs/                  # EntityRegistry, Partition (SoA chunks)
+├── physics/              # WorldPartition, collision, octree
+├── net/                  # UDP transport (kernel / socket), protocol
+├── gpu/                  # CUDA lifecycle, physics kernels (stubs)
+├── input/                # InputManager (keys, axes, neural)
+├── render/               # Vulkan pipeline, ImGui
+├── audio/                # Spatial audio (stub)
+├── haptic/               # Haptic feedback (stub)
+├── bci/                  # OpenBCI driver, FFT, SignalMetrics, Riemannian
 │   ├── include/lpl/bci/
 │   ├── src/
 │   └── tests/
-├── serial/               ← Serial port abstraction
-├── engine/               ← Top-level facade (depends on ALL modules)
-├── kernel/               ← Linux kernel module (lpl_kmod.c)
-├── apps/                 ← Executables
-│   ├── server/           ← lpl-server (headless, authoritative)
-│   ├── client/           ← lpl-client (Vulkan desktop)
-│   └── benchmark/        ← lpl-benchmark (CPU benchmark suite)
-└── _legacy/              ← Previous-generation prototype (reference)
+├── serial/               # Serial port abstraction
+├── engine/               # Top-level facade (depends on ALL modules)
+├── kernel/               # Linux kernel module (lpl_kmod.c)
+├── apps/                 # Executables
+│   ├── server/           # lpl-server (headless, authoritative)
+│   ├── client/           # lpl-client (Vulkan desktop)
+│   └── benchmark/        # lpl-benchmark (CPU benchmark suite)
+└── _legacy/              # Previous-generation prototype (reference)
     ├── apps/
     ├── engine/
     ├── kernel/
@@ -64,7 +64,6 @@ LplPlugin/
 Each module follows the pattern: `<module>/include/lpl/<module>/` for public headers, `<module>/src/` for implementations, with `.inl` files for inline function bodies.
 
 ## Build Targets
-
 
 | Target | Command | Description |
 |--------|---------|-------------|

@@ -41,6 +41,7 @@ This page collects forward-looking ideas and research directions that may be exp
 - **GPUDirect RDMA**: NIC → VRAM direct (requires Quadro/Tesla + RDMA NIC)
   - Used in HPC and high-frequency trading, not yet in gaming
   - Target latency: <10µs (vs current 62µs)
+  - Immediate alternative: optimize current Pinned Memory
 
 ---
 
@@ -49,6 +50,7 @@ This page collects forward-looking ideas and research directions that may be exp
 - **OpenBCI** (EEG/EMG) as exploration platform
 - Real-time signal decoding → mapping to ECS components
 - Biometric data becomes `ComponentID` like any other input
+- No distinction between "game input" and "biometric input", all are ECS components
 - Enable external dependencies (Eigen, Boost, liblsl, BrainFlow) in `bci/` xmake
 - **Real-time biometrics**: heart rate, facial expressions, hand/eye movements, brainwaves
 - **Dynamic adaptation**: server modifies the experience based on player emotional state
@@ -58,7 +60,7 @@ This page collects forward-looking ideas and research directions that may be exp
 ## Advanced Rendering
 
 - **NeRF** (Neural Radiance Fields) for photorealism
-- **Spatial audio** via `audio/` module (physical sound propagation)
+- **Spatial audio** via `audio/` module (physical sound propagation in the environment)
 - **Haptic feedback** via `haptic/` module (GVS, tFUS if hardware available)
 
 ---
@@ -76,6 +78,10 @@ This page collects forward-looking ideas and research directions that may be exp
 ## Advanced Memory Management
 
 - **Slab Allocator (`kmem_cache`)**: for session management (frequent alloc/free), not for ring buffers (breaks zero-copy)
+  - Mentioned in original discussion to avoid fragmentation
+  - **Discovered problem**: breaks zero-copy because objects are non-contiguous → impossible to mmap
+  - **Legitimate use case**: Session Management (frequent alloc/free of `lpl_session` structs)
+  - **Conclusion**: keep static array for Ring Buffer (optimal), kmem_cache only for sessions
 - **State compression** for network serialization (bitpacking, varint)
 - **Memory pooling** via `memory/` module for temporary components
 

@@ -2,56 +2,56 @@
 
 ## Repository Layout
 
-```
+```sh
 LplPlugin/
-├── xmake.lua             ← Root orchestrator
-├── core/                 ← lpl-core: Platform types, assertions
-├── math/                 ← lpl-math: Vec3, Quat, Fixed32, CORDIC
-├── memory/               ← lpl-memory: PinnedAllocator, pools
-├── container/            ← lpl-container: FlatAtomicsHashMap, Morton
-├── concurrency/          ← lpl-concurrency: ThreadPool, SpinLock
-├── ecs/                  ← lpl-ecs: EntityRegistry, Partition (SoA chunks)
-├── physics/              ← lpl-physics: WorldPartition, collision, octree
-├── net/                  ← lpl-net: UDP transport, protocol, PacketQueue
-├── gpu/                  ← lpl-gpu: CUDA lifecycle, physics kernels
-├── input/                ← lpl-input: InputManager (keys, axes, neural)
-├── render/               ← lpl-render: Vulkan pipeline, ImGui
-├── audio/                ← lpl-audio: Spatial audio (stub)
-├── haptic/               ← lpl-haptic: Haptic/vestibular (stub)
-├── bci/                  ← lpl-bci: OpenBCI, FFT, DSP, metrics
-├── serial/               ← lpl-serial: Serial port abstraction
-├── engine/               ← lpl-engine: Facade aggregating all modules
-├── kernel/               ← lpl_kmod.c (Netfilter + ring buffers)
-├── apps/                 ← lpl-server, lpl-client, lpl-benchmark
-└── _legacy/              ← Previous-generation prototype (reference)
+├── xmake.lua             # Root orchestrator
+├── core/                 # lpl-core: Platform types, assertions
+├── math/                 # lpl-math: Vec3, Quat, Fixed32, CORDIC
+├── memory/               # lpl-memory: PinnedAllocator, pools
+├── container/            # lpl-container: FlatAtomicsHashMap, Morton
+├── concurrency/          # lpl-concurrency: ThreadPool, SpinLock
+├── ecs/                  # lpl-ecs: EntityRegistry, Partition (SoA chunks)
+├── physics/              # lpl-physics: WorldPartition, collision, octree
+├── net/                  # lpl-net: UDP transport, protocol, PacketQueue
+├── gpu/                  # lpl-gpu: CUDA lifecycle, physics kernels
+├── input/                # lpl-input: InputManager (keys, axes, neural)
+├── render/               # lpl-render: Vulkan pipeline, ImGui
+├── audio/                # lpl-audio: Spatial audio (stub)
+├── haptic/               # lpl-haptic: Haptic/vestibular (stub)
+├── bci/                  # lpl-bci: OpenBCI, FFT, DSP, metrics
+├── serial/               # lpl-serial: Serial port abstraction
+├── engine/               # lpl-engine: Facade aggregating all modules
+├── kernel/               # lpl_kmod.c (Netfilter + ring buffers)
+├── apps/                 # lpl-server, lpl-client, lpl-benchmark
+└── _legacy/              # Previous-generation prototype (reference)
 ```
 
 ---
 
 ## Dependency Graph
 
-```
+```sh
 lpl-engine (facade)
 ├── lpl-core
-├── lpl-math         → lpl-core
-├── lpl-memory       → lpl-core
-├── lpl-container    → lpl-core, lpl-math
-├── lpl-concurrency  → lpl-core
-├── lpl-ecs          → lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency
-├── lpl-physics      → lpl-ecs, lpl-math, lpl-container
-├── lpl-net          → lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency, lpl-ecs
-├── lpl-gpu          → lpl-core, lpl-math
-├── lpl-input        → lpl-core, lpl-math
-├── lpl-render       → lpl-core, lpl-math, lpl-memory  (+ Vulkan SDK, ImGui)
-├── lpl-audio        → lpl-core
-├── lpl-haptic       → lpl-core
-├── lpl-bci          → lpl-core, lpl-math, lpl-input
-└── lpl-serial       → lpl-core
+├── lpl-math         # lpl-core
+├── lpl-memory       # lpl-core
+├── lpl-container    # lpl-core, lpl-math
+├── lpl-concurrency  # lpl-core
+├── lpl-ecs          # lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency
+├── lpl-physics      # lpl-ecs, lpl-math, lpl-container
+├── lpl-net          # lpl-core, lpl-math, lpl-memory, lpl-container, lpl-concurrency, lpl-ecs
+├── lpl-gpu          # lpl-core, lpl-math
+├── lpl-input        # lpl-core, lpl-math
+├── lpl-render       # lpl-core, lpl-math, lpl-memory  (+ Vulkan SDK, ImGui)
+├── lpl-audio        # lpl-core
+├── lpl-haptic       # lpl-core
+├── lpl-bci          # lpl-core, lpl-math, lpl-input
+└── lpl-serial       # lpl-core
 
 Apps:
-├── lpl-server       → lpl-engine
-├── lpl-client       → lpl-engine
-└── lpl-benchmark    → lpl-core..lpl-physics (subset)
+├── lpl-server       # lpl-engine
+├── lpl-client       # lpl-engine
+└── lpl-benchmark    # lpl-core..lpl-physics (subset)
 ```
 
 ---
@@ -213,7 +213,7 @@ Double buffering enables **concurrent lock-free reads** (reader↔writer):
 │                  │ ←───── MSG_WELCOME ────── │  ┌─ net/               │
 │  PreSwap:        │ ←───── MSG_STATE ──────── │  ├─ input/             │
 │  ├ NetworkRecv   │                           │  ├─ ecs/               │
-│  ├ Welcome       │      /dev/lpl0      │  └─ engine/            │
+│  ├ Welcome       │         /dev/lpl0         │  └─ engine/            │
 │  ├ StateRecon    │ ──── (mmap shared mem) ── │                        │
 │  ├ BCI+LocalInput│                           │  PreSwap:              │
 │  ├ Movement      │                           │  ├ NetworkRecv         │

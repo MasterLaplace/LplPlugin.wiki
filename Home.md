@@ -107,5 +107,5 @@ Each module is a static library (`lpl-<name>`) with `include/lpl/<name>/` header
 
 ### Research
 - **[[Scientific Contributions|Scientific-Contributions]]** — Proposed publications, original contributions
-- **[[Lessons Learned|Lessons-Learned]]** — Performance, kernel dev, architecture insights
+- **[[Lessons Learned|Lessons-Learned]]** — Performance, kernel dev, architecture and methodology insights
 - **[[References|References]]** — Inspirations, technologies, academic references

@@ -36,15 +36,19 @@
 - [x] EntityRegistry (sparse set + generational IDs)
 - [x] SystemScheduler (DAG, component conflict analysis, PreSwap/PostSwap)
 - [x] Global double buffering (WorldPartition + Partition)
-- [x] ThreadPool for SystemScheduler (Fork-Join pattern)
+- [x] Octree memory optimization (std::allocator + reserve)
+- [x] Empty chunk garbage collection (inline GC, `FlatAtomicsHashMap::remove()`)
+- [x] ThreadPool for SystemScheduler (Fork-Join pattern, parallel stages)
 - [x] Unified Network class (driver + socket fallback + dispatch → PacketQueue)
-- [x] Bidirectional kernel module (TX ring buffer + kernel thread)
-- [x] Sleeping entities (active/dormant)
+- [x] Bidirectional kernel module (TX ring buffer + kernel thread + ioctl wake)
+- [x] Sleeping entities (active/dormant) to save computation
 - [x] Real Octree integration (broadphase collision)
 - [ ] SIMD Physics (AVX/SSE vectorization)
+- [ ] Dirty List (migration optimization: check only moving entities)
 - [ ] Advanced client prediction (Hermite splines)
 - [ ] Tests with simulated network latency (50-200ms)
-- [ ] Anti-tunneling: raycast across chunks
+- [ ] Anti-tunneling: raycast across chunks to detect fast entity tunneling
+- [ ] Chunk activation/deactivation (`_active` flag): selective spatial update
 
 **Success criteria**: 1000+ stable entities at 60Hz with CPU physics.
 
@@ -73,14 +77,19 @@
 
 ## Phase 5: Massive Simulation & Infrastructure — 📋 PLANNED
 
-- [x] Broadphase collision via octree + adaptive brute-force
+- [x] Broadphase collision via octree + adaptive brute-force (GPU BVH if possible)
 - [x] Narrow-phase AABB (GJK, simplified SAT)
 - [x] Collision resolution: impulse-based + positional correction
 - [ ] Benchmark: 100k+ entities @ 60 FPS stable
 - [ ] GPU streaming with CUDA streams
 - [ ] State compression (delta, bitpacking)
+- [ ] Session management (auth, per-client stats, RCU)
 - [ ] Server Meshing (spatial sharding, chunk migration)
+- [ ] Inter-server ghosting: migrated entities remain readable on the old server during transition
+- [ ] TTL for unloaded chunks: time in RAM before serialization (5-30s?)
+- [ ] Fast binary serialization format for `offloadChunk()`
 - [ ] Dynamic load balancing
+- [ ] NUMA-aware allocators (if multi-socket server)
 
 **Success criteria**: 100k+ entities maintained @ 60 FPS stable.
 

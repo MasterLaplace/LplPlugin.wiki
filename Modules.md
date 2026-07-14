@@ -46,6 +46,8 @@ Vec3, Quat, BoundaryBox, Fixed32, CORDIC trigonometry — all without external d
 std::vector<Vec3, PinnedAllocator<Vec3>> _positions[2];
 ```
 
+This lets the physics kernel obtain a device pointer via `cudaHostGetDevicePointer()` without any explicit host↔device copy.
+
 ---
 
 ## 4. container/ — Data Structures
@@ -58,7 +60,9 @@ Lock-free hash map specialized for world chunk storage.
 
 - **Contiguous pool**: all `Partition` objects live in a contiguous array (cache-friendly)
 - **64-bit atomic packed entries**: `[Morton Key (42 bits) | Pool Index (22 bits)]`
+- **Max capacity**: 2²² = 4M items (bounded by the 22-bit index)
 - **Open addressing**: linear probing with tombstones
+- **Slot recycling**: free-index stack protected by a `SpinLock`
 
 | Operation | Guarantee | Mechanism |
 |-----------|-----------|-----------|
@@ -71,9 +75,16 @@ Lock-free hash map specialized for world chunk storage.
 
 Encode 2D/3D coordinates into scalar keys preserving spatial locality (Z-order curve).
 
-- `encode2D(x, y)` → 32-bit key (world chunks)
-- `encode3D(x, y, z)` → 63-bit key (octree)
-- Bias for negative coordinates: `+2²⁰` offset
+- `encode2D(x, y)` → 32-bit key (world chunks), bit-interleave via `part1by1`
+- `encode3D(x, y, z)` → 63-bit key (octree), bit-interleave via `part1by2`
+- Bias for negative coordinates keeps everything positive before interleaving:
+
+```cpp
+const uint64_t bias = 1ULL << 20;               // 1,048,576
+uint64_t ux = static_cast<uint64_t>(x) + bias;  // -5 → 1,048,571
+uint64_t uz = static_cast<uint64_t>(z) + bias;
+return Morton::encode2D(ux, uz);                // everything positive
+```
 
 ---
 
@@ -120,9 +131,15 @@ Per-chunk SoA container with double buffering, physics, and migration.
 | `syncBuffers(writeIdx)` | Copy hot data write→read (memcpy) |
 | `setNeuralControl(id, ...)` | Update BCI data for an entity |
 
+**Physics (CPU fallback)** runs in two passes to avoid double-ticking: a forward pass integrates gravity → acceleration → velocity → position (floor clamp `y ≥ 0`), then a backward pass does the bounds check and swap-and-pop of out-of-bounds entities (iterating backward so indices stay valid).
+
+> **Idea — dirty-list tracking**: track which entities the network actually modified (atomic bool per entity, or a LIFO of dirty indices) so the GPU recomputes only what changed instead of the whole chunk. Not exploited finely yet.
+
 ### Dynamic Octree
 
-Full rebuild each frame. Internal radix sort (4 passes × 16-bit) on 3D Morton keys. Adaptive: brute-force N² for ≤32 entities, octree beyond.
+Full rebuild each frame (no incremental insertion). Internal radix sort (4 passes × 16-bit) on 3D Morton keys, recursive subdivision into 8 octants. Parameters: `maxDepth = 8`, `leafCapacity = 32`. Adaptive: brute-force N² for ≤32 entities, octree beyond.
+
+> **Note**: the octree lives in each `Partition`, but `updateSpatialIndex()` is not yet called automatically in `step()` — spatial queries must trigger a rebuild explicitly for now.
 
 ---
 
@@ -171,14 +188,25 @@ Three modes (résolution automatique) :
 
 Thread-safe typed queues: `ConnectEvent`, `WelcomeEvent`, `StateUpdateEvent`, `InputEvent`.
 
+**Design note — decoupling**: `Network` no longer knows about `WorldPartition` or `InputManager`. It only pushes typed events into the `PacketQueue`; the ECS systems (`Systems.hpp`) consume them via `drain()` and mutate the world. On the server, the constructor tries `/dev/lpl0` first and transparently falls back to a UDP socket on port 7777 (`_useKernelDriver` records the active mode).
+
 ### SessionManager
 
-Handles client connections server-side. `handleConnections()` + `broadcast_state()`.
+Handles client connections server-side. `handleConnections()` (drain `ConnectEvent`, skip duplicate IP+port, create player entity from `_nextEntityId` starting at 100, send `MSG_WELCOME`, register the endpoint) + `broadcast_state()` (serialize every entity, 32 bytes each, send `MSG_STATE` to each client).
+
+> **Planned**: move `SessionManager` to Read-Copy-Update (RCU) semantics so broadcasts read a stable session snapshot without locking out connections.
 
 ### Systems
 
 Factory functions (`Systems::` namespace) returning `SystemDescriptor` for the scheduler:
 - `NetworkReceiveSystem`, `SessionSystem`, `InputProcessingSystem`, `MovementSystem`, `PhysicsSystem`, `WelcomeSystem`, `StateReconciliationSystem`, `BroadcastSystem`
+
+Client-only systems (`BCISystem`, `LocalInput`, `Spawn`, `InputSend`, `Camera`, `Render`) live in the application, not here, because they pull in external libs (GLFW, Vulkan, BCI backends).
+
+### Planned: distribution & netcode
+
+- **ServerMesh** (`net/ServerMesh`) — multi-server worlds where a chunk is the migratable unit; remaining work is entity serialization to a target node and a mesh heartbeat/registration protocol.
+- **Rollback netcode** (`net/netcode/RollbackStrategy`) — a circular buffer of serialized state snapshots enabling client-side rollback and reconciliation.
 
 ---
 
@@ -186,7 +214,17 @@ Factory functions (`Systems::` namespace) returning `SystemDescriptor` for the s
 
 **Target**: `lpl-gpu` → `lpl-core`, `lpl-math`
 
-CUDA lifecycle and physics kernel implementation. `PhysicsKernel.cu` handles gravity and semi-implicit Euler integration on SoA buffers.
+CUDA lifecycle and physics kernel implementation. `PhysicsKernel.cu` handles gravity and semi-implicit Euler integration on SoA buffers, one thread per entity:
+
+```cuda
+// gravity + semi-implicit Euler, one thread per entity
+forces[idx] = Vec3{0.0f, -9.81f * masses[idx], 0.0f};
+if (masses[idx] > 0.0001f)
+    velocities[idx] += forces[idx] * (1.0f / masses[idx]) * dt;
+positions[idx] += velocities[idx] * dt;
+```
+
+**API**: `gpu_init()` / `gpu_cleanup()` (CUDA lifecycle + timing events), `launch_physics_kernel(...)` (256 threads/block, no sync), `gpu_sync()` (`cudaDeviceSynchronize()` — a single barrier for all chunks), `gpu_timer_start/stop()` via `cudaEvent`. If `__CUDACC__` is undefined, every function is an `inline void` no-op → transparent g++ compilation.
 
 > **Ported**: `PhysicsGPU.cu` from legacy → `PhysicsKernel.cu` (SoA float arrays).
 
@@ -280,7 +318,13 @@ Merged module combining the adapter layer (`src/bci/`) and the full DSP pipeline
 ### NeuralMetrics
 - `from_state()` — normalized struct with `muscle_alert` threshold
 
-> **Note**: Several sources (`BrainFlowSource`, `LslSource`, `OpenBciSource`) and advanced math (`Covariance`, `Riemannian`) are excluded from the build pending Eigen/Boost/liblsl/BrainFlow integration.
+### Calibration (`bci/calibration/`)
+
+Per-subject calibration: a ~30 s rest phase collects a baseline so metrics like Schumacher `R(t)` are normalized against the subject's own resting state (`baseline_R`, σ) instead of absolute values.
+
+> **Idea — neuro-feedback loop**: close the loop so the simulation reacts in real time to `NeuralMetrics` (concentration, muscle alert).
+
+> **Note**: `BrainFlow`, `liblsl` and Eigen are now packaged in the official xmake-repo, so the external `BrainFlowSource` / `LslSource` / `OpenBciSource` sources can be enabled — no longer blocked on missing dependencies.
 
 ---
 
@@ -313,7 +357,9 @@ ECS scheduler with automatic component dependency analysis (DAG) and two executi
 - **PreSwap**: mutation of write buffer (network, inputs, physics)
 - **PostSwap**: reading of stable read buffer (broadcast, render, camera)
 
-Systems declaring the same write component are serialized; reads are parallelized.
+Systems declaring the same write component are serialized; reads are parallelized. Execution proceeds by ordered stages within each phase, with a `ThreadPool` running same-stage systems concurrently and a `std::latch` as the stage barrier.
+
+The intended full **client** pipeline (app-level, some systems pull in GLFW/Vulkan/BCI) reads: `NetworkReceive → Welcome → StateReconciliation → BCI → LocalInput → Spawn → Movement → Physics → InputSend` (PreSwap), then `Camera → Render` (PostSwap). The **server** pipeline is `NetworkReceive → Session → InputProcessing → Movement → Physics` (PreSwap) then `Broadcast` (PostSwap).
 
 ---
 
@@ -325,28 +371,29 @@ Systems declaring the same write component are serialized; reads are parallelize
 
 Bidirectional zero-copy network gateway:
 
-**RX Path**: Netfilter hook `NF_INET_PRE_ROUTING` → `skb_copy_bits()` → `RxPacket` → `NF_DROP`
-**TX Path**: kernel thread `lpl_tx_worker` → `kernel_sendmsg()` → UDP
+**RX Path**: Netfilter hook `NF_INET_PRE_ROUTING` intercepts UDP on port 7777 before routing → `skb_copy_bits()` extracts the payload into an `RxPacket` (with `src_ip`/`src_port`) → the packet is `NF_DROP`ped (never reaches the standard stack). Allocation in hook context uses `GFP_ATOMIC`.
+
+**TX Path**: kernel thread `lpl_tx_worker` polls the TX ring, sleeps on a wait queue (`tx_wq`) until woken by `ioctl(LPL_IOC_KICK_TX)`, then sends each `TxPacket` via `kernel_sendmsg()` on a kernel UDP socket — zero syscall overhead from userspace beyond the ioctl wake.
 
 **Shared Memory** (`LplSharedMemory`):
 - `mmap()` on char device `/dev/lpl0`
-- `vmalloc_user()` allocation
+- `vmalloc_user()` allocation (contiguous, user-mappable virtual pages)
 - `RxRingBuffer rx` (4096 slots) + `TxRingBuffer tx` (4096 slots)
-- Atomic `head`/`tail` + cache-line padding
+- Atomic `head`/`tail` + cache-line padding; userspace crosses the boundary with `smp_load_acquire` / `smp_store_release` (via `__atomic` builtins)
 
 ### lpl_protocol
 
-Shared structures between kernel (C) and userspace (C++23):
+Shared structures between kernel (pure C) and userspace (C++23). The header must stay pure-C compatible for the kernel:
 
 | Structure | Description |
 |-----------|-------------|
-| `RingHeader` | `head` + `tail` + cache-line padding |
-| `RxPacket` | `src_ip` + `src_port` + `length` + `data[256]` |
-| `TxPacket` | `dst_ip` + `dst_port` + `length` + `data[256]` |
-| `LplSharedMemory` | `RxRingBuffer rx` + `TxRingBuffer tx` |
-| `ComponentID` | `TRANSFORM`, `HEALTH`, `VELOCITY`, `MASS`, `SIZE`, `NEURAL` |
+| `RingHeader` | `head` + `tail` (uint32_t) + 6× padding for cache-line alignment |
+| `RxPacket` | `src_ip (4B)` + `src_port (2B)` + `length (2B)` + `data[256]` — inbound |
+| `TxPacket` | `dst_ip (4B)` + `dst_port (2B)` + `length (2B)` + `data[256]` — outbound |
+| `LplSharedMemory` | `RxRingBuffer rx` + `TxRingBuffer tx` (single mmap region) |
+| `ComponentID` | `TRANSFORM(1)`, `HEALTH(2)`, `VELOCITY(3)`, `MASS(4)`, `SIZE(5)`, `NEURAL(6)` |
 
-**ioctl**: `LPL_IOC_KICK_TX` — wakes the kernel TX thread.
+**ioctl**: `LPL_IOC_KICK_TX` — wakes the kernel TX thread to drain the ring.
 
 **Messages**: `MSG_CONNECT (0x10)`, `MSG_WELCOME (0x11)`, `MSG_INPUT (0x12)`, `MSG_STATE (0x13)`
 

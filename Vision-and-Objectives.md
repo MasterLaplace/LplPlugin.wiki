@@ -28,10 +28,11 @@ The engine follows a strict **flat modular architecture** — 16 independent sta
 - **Data Structures** (`container/`, `concurrency/`): Lock-free hash maps, Morton encoding, thread pools, spin locks.
 - **Simulation** (`ecs/`, `physics/`, `gpu/`): Entity Component System, world partitioning, collision, CUDA kernels.
 - **I/O** (`net/`, `input/`, `serial/`): Network transport, input management, serial port abstraction.
-- **Presentation** (`render/`, `audio/`, `haptic/`): Vulkan pipeline, spatial audio, haptic feedback (stubs).
+- **Presentation** (`render/`, `audio/`, `haptic/`): Vulkan pipeline, spatial audio, haptic feedback with tactile and vestibular feedback integration (stubs).
 - **BCI** (`bci/`): OpenBCI driver, signal processing, Riemannian geometry, neural metrics.
 - **Facade** (`engine/`): Top-level composition of all modules, providing the game loop.
 - **Kernel** (`kernel/`): Linux kernel module for zero-copy network I/O.
+- **Platform** (`platform/`): Platform-specific abstractions (Linux, Windows, macOS) for cross-platform support and LplKernel integration.
 - **Legacy** (`_legacy/`): Previous-generation prototype preserved for reference and feature parity verification.
 
 ### Predecessor: Flakkari
